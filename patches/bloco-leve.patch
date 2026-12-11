@@ -910,7 +910,7 @@ index 5929100..428bf5a 100644
 +        initialFilter = initialFilter,
          onPlatformChange = {
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
-index 2e6a1e2..e968eb3 100644
+index 2e6a1e2..8004e9e 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
 @@ -113,2 +113,5 @@ import com.movtery.petlib.ArmModel
@@ -939,7 +939,11 @@ index 2e6a1e2..e968eb3 100644
 +                                }
 +                            )
                              //离线登录
-@@ -696,2 +710,38 @@ fun MicrosoftLoginTipDialog(
+@@ -577,2 +591,3 @@ private fun PreviewLoginMenuDialog() {
+             onMicrosoftLogin = {},
++            onConfigureMicrosoft = {},
+             onLocalLogin = {},
+@@ -696,2 +711,38 @@ fun MicrosoftLoginTipDialog(
  
 +@Composable
 +fun MicrosoftClientIdDialog(
@@ -978,13 +982,13 @@ index 2e6a1e2..e968eb3 100644
 +}
 +
  @Composable
-@@ -700,3 +750,4 @@ fun MicrosoftLoginMethodDialog(
+@@ -700,3 +751,4 @@ fun MicrosoftLoginMethodDialog(
      onSystemBrowser: () -> Unit,
 -    onInternalBrowser: () -> Unit
 +    onInternalBrowser: () -> Unit,
 +    onConfigureClient: () -> Unit
  ) {
-@@ -754,2 +805,9 @@ fun MicrosoftLoginMethodDialog(
+@@ -754,2 +806,9 @@ fun MicrosoftLoginMethodDialog(
                          }
 +                        PositionFilledTonalButton(
 +                            modifier = Modifier.fillMaxWidth(),
