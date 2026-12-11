@@ -1,0 +1,3 @@
+[target.wasm32-unknown-unknown]
+# Browser I/O is imported from the Canvas host in web/host.js.
+rustflags = ["-C", "link-arg=--import-undefined"]

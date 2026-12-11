@@ -1,0 +1,15 @@
+[package]
+name = "bloco-leve"
+version = "0.1.0"
+edition = "2024"
+description = "Jogo voxel em Rust para teclado e mouse"
+
+[dependencies]
+glam = "=0.27.0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+macroquad = "=0.4.14"
+
+[profile.release]
+lto = "thin"
+strip = true
