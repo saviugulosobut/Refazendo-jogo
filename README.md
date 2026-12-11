@@ -8,7 +8,18 @@ Modificação não oficial do [Zalith Launcher 2](https://github.com/ZalithLaunc
 
 O código em [rust/launch-core](rust/launch-core) prepara os argumentos da JVM e chama o ponto de entrada do OpenJDK a partir da biblioteca nativa do launcher. A interface Android ainda usa Kotlin e Compose. O app continua usando o instalador de versões, os mods e a entrada de teclado e mouse do projeto original. O perfil inicial para o Moto G14 usa 60% de resolução interna, gráficos rápidos e limite de 30 FPS para novas configurações de jogo.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a48aaf4b6dcd420bbf60a6ca1f331dcfb03605c074dd2d4e137be9cb0491aab9 -->
+
 ## Gerar e instalar o APK
+
+No [GitHub Actions](https://github.com/saviugulosobut/Refazendo-jogo/actions/workflows/apk.yml), abra uma execução concluída de **Gerar APK Android** e baixe o artefato **Bloco-Leve-arm64**. O APK está dentro do arquivo ZIP. Uma nova execução começa a cada alteração na branch `main`; também é possível iniciá-la com **Run workflow**. O artefato fica disponível por 14 dias.
+
+Cada execução do Actions gera uma nova assinatura: para instalar outro APK gerado pelo Actions, pode ser necessário desinstalar a versão anterior. Faça backup dos mundos antes de desinstalar. O APK do Actions inclui login Microsoft somente se o identificador OAuth do seu aplicativo estiver configurado como variável `MOTO_OAUTH_CLIENT_ID` no repositório.
+
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 <!-- coderabbit-ai-generated:v1 -->
 
