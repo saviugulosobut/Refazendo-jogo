@@ -1,61 +1,51 @@
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:432beb1d0d8250bd72539ea337150eb199b75bab57429fc146cf5cd426e1ddcb -->
+<!-- coderabbit-ai-generated-section:v1:ae967d0751fb14b230e724993d0bc204580e8d026896b7c330aa3a16e2b2467b -->
+
+# Bloco Leve — launcher Android para Minecraft Java
+
+Modificação não oficial do [Zalith Launcher 2](https://github.com/ZalithLauncher/ZalithLauncher2) para iniciar o **Minecraft: Java Edition** no Android. Use sua própria conta e instância do jogo. O APK não inclui o Minecraft.
+
+O código em [rust/launch-core](rust/launch-core) prepara os argumentos da JVM e chama o ponto de entrada do OpenJDK a partir da biblioteca nativa do launcher. A interface Android ainda usa Kotlin e Compose. O app continua usando o instalador de versões, os mods e a entrada de teclado e mouse do projeto original. O perfil inicial para o Moto G14 usa 60% de resolução interna, gráficos rápidos e limite de 30 FPS para novas configurações de jogo.
+
+## Gerar e instalar o APK
 
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:633d9a62cc208b5e3092219fc661527c86fde8c2749f250ffafa576ad68cda5d -->
+<!-- coderabbit-ai-generated-section:v1:10eb3137dfee043d2c1c9034fbe7a9ef38e1b2037e7ad218531ebd7ad4300a63 -->
 
-# Bloco Leve — Edição Rust
-
-Um jogo voxel em primeira pessoa, com uma ilha gerada pelo jogo e sete tipos de blocos para construir. O terreno, a física, o inventário, o salvamento e a renderização são feitos em Rust. A versão web executa o mesmo jogo em WebAssembly e usa JavaScript apenas para conectar o programa ao navegador.
-
-Esta é uma reimplementação independente. Mundos e mods do Minecraft não são compatíveis.
-
-## Jogar
-
-No navegador, clique em **Jogar agora** ou pressione **Enter**. Use teclado e mouse; no celular, conecte esses periféricos. Se o navegador não capturar o mouse dentro do Preview, abra o jogo em uma aba separada ou mova o cursor dentro da área do jogo.
-
-| Controle | Ação |
-| --- | --- |
-| WASD ou setas | Andar |
-| Mouse | Olhar |
-| Espaço / Shift esquerdo | Pular / correr |
-| Botão esquerdo / direito | Quebrar / colocar bloco |
-| 1 a 7 ou roda do mouse | Escolher bloco |
-| Esc ou E | Pausar |
-| R | Voltar ao ponto inicial |
-
-As alterações são salvas a cada edição. No navegador, o salvamento fica no armazenamento local daquele endereço. No programa nativo, fica em `.bloco-leve-world` na pasta de execução.
-
-## Executar o projeto
-
-Com Rust estável (1.88 ou superior) e Cargo instalados, rode a versão nativa:
-
-```bash
-cargo run --locked --release
-```
-
-Para jogar no navegador, instale também Python 3 e o alvo WebAssembly:
-
-```bash
-rustup target add wasm32-unknown-unknown
-bash scripts/preview.sh
-```
-
-Abra **http://localhost:4173**. Use `bash scripts/build-web.sh` se quiser gerar apenas os arquivos estáticos em `dist/`. Sirva essa pasta por HTTP em vez de abrir o HTML diretamente do disco.
-
-## Validação
-
-```bash
-cargo fmt --all -- --check
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-```
-
-A versão nativa desenha somente faces expostas dos blocos próximos e atualiza apenas as regiões afetadas por uma edição. A versão web renderiza a cena em Rust via Canvas 2D, sem depender de WebGL, e reutiliza a imagem enquanto a câmera e o mundo estão parados.
+Para atualizar uma instalação local, mantenha a mesma chave em `.build/signing/`.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+Para compilar em Linux, instale JDK 21, Git, Bash, OpenSSL, Android SDK, NDK e Rust:
+
+```bash
+sdkmanager 'platforms;android-37.0' 'platforms;android-37.2' 'build-tools;36.0.0' 'build-tools;37.0.0' 'ndk;25.2.9519653'
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+# Com ANDROID_HOME e JAVA_HOME definidos:
+bash scripts/build-apk.sh
+```
+
+O APK fica em `.build/Bloco-Leve-arm64.apk`. Para configurar o login Microsoft, use o identificador OAuth compatível do seu próprio aplicativo em <!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9708c815b5242521f91f27d7866000e5ae4be8479b653767f4e9a838db2e9bf9 -->
+
+`OAUTH_CLIENT_ID`
+
+<!-- /coderabbit-ai-generated:v1 -->. Sem essa configuração, o APK não configura o login Microsoft. Mods e mundos continuam pertencendo às instâncias do Minecraft; a instalação separada do Bloco Leve não migra automaticamente dados de outro launcher.
+
+## Código fonte e testes
+
+O arquivo [upstream.lock](upstream.lock) fixa a revisão original. Execute `bash scripts/build-apk.sh --prepare` para obter o fonte em `.build/zalith/` com o [patch](patches/bloco-leve.patch) e a cópia do núcleo Rust, sem compilar. O script de build compila a biblioteca Rust antes de montar o APK.
+
+```bash
+cargo test --locked --manifest-path rust/launch-core/Cargo.toml
+cargo clippy --locked --manifest-path rust/launch-core/Cargo.toml --all-targets -- -D warnings
+```
+
+MovTery e colaboradores são os autores do Zalith Launcher 2. Os avisos autorais do projeto original foram preservados; consulte a [licença](LICENSE) e os [termos adicionais do projeto original](https://github.com/ZalithLauncher/ZalithLauncher2/blob/a9d21a810202095b05a5a0817650300d81afd7e2/README_EN_US.md#-license).
 
 
 <!-- /coderabbit-ai-generated:v1 -->

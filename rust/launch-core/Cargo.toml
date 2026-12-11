@@ -1,0 +1,12 @@
+[package]
+name = "bloco-launch-core"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "bloco_launch_core"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+jni = "0.21.1"
+libc = "0.2"

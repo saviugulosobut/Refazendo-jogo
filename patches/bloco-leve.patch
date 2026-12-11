@@ -1,0 +1,491 @@
+diff --git a/ZalithLauncher/build.gradle.kts b/ZalithLauncher/build.gradle.kts
+index b4dbdb4..98e38eb 100644
+--- a/ZalithLauncher/build.gradle.kts
++++ b/ZalithLauncher/build.gradle.kts
+@@ -5,4 +5,2 @@ import groovy.json.JsonOutput
+ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+-import java.net.HttpURLConnection
+-import java.net.URL
+ import java.security.MessageDigest
+@@ -60,15 +58,2 @@ fun File.sha1Hex(): String {
+ 
+-fun File.sha256Hex(): String {
+-    val digest = MessageDigest.getInstance("SHA-256")
+-    inputStream().use { stream ->
+-        val buffer = ByteArray(8192)
+-        while (true) {
+-            val count = stream.read(buffer)
+-            if (count < 0) break
+-            digest.update(buffer, 0, count)
+-        }
+-    }
+-    return digest.digest().joinToString("") { "%02x".format(it) }
+-}
+-
+ fun writeAssetManifest(assetsDir: File, componentPath: String) {
+@@ -123,90 +108,2 @@ fun writeComponentAssetManifests(assetsDir: File) {
+ 
+-
+-val legalDocsRepo = project.findProperty("legal_docs_repo") as? String ?: "ZalithLauncher/legal-docs"
+-val legalDocsRef = (project.findProperty("legal_docs_ref") as? String)?.takeIf { it.isNotBlank() }
+-val legalDocsToken = System.getenv("LEGAL_DOCS_TOKEN")?.takeIf { it.isNotBlank() }
+-val legalDocsLocalDir = (project.findProperty("legal_docs_local_dir") as? String)?.takeIf { it.isNotBlank() }
+-val legalDocsManifest = file("legal-docs.sha256")
+-
+-fun downloadLegalDoc(url: URL, target: File, token: String) {
+-    val connection = url.openConnection() as HttpURLConnection
+-    connection.requestMethod = "GET"
+-    connection.connectTimeout = 15000
+-    connection.readTimeout = 30000
+-    connection.setRequestProperty("Authorization", "Bearer $token")
+-    connection.setRequestProperty("User-Agent", "ZalithLauncher2-legal-docs-fetch")
+-    if (connection.responseCode !in 200..299) {
+-        throw GradleException("Legal doc download failed (HTTP ${connection.responseCode}): $url")
+-    }
+-    connection.inputStream.use { input ->
+-        target.outputStream().use { output -> input.copyTo(output) }
+-    }
+-}
+-
+-val fetchLegalDocs by tasks.registering {
+-    group = "build"
+-    description = "Injects the proprietary legal documents into the APK assets."
+-    doLast {
+-        // localDir 相对路径以仓库根目录解析
+-        val localRoot = legalDocsLocalDir?.let { dir -> File(dir).takeIf(File::isAbsolute) ?: rootProject.file(dir) }
+-        val ref = legalDocsRef
+-        val token = legalDocsToken
+-        val outputDir = layout.buildDirectory.dir("legalAssets/legal").get().asFile
+-
+-        // 远端来源需要同时具备固定 commit 与密钥；两者缺一则按无协议构建处理
+-        if (localRoot == null && (ref == null || token == null)) {
+-            outputDir.deleteRecursively()
+-            logger.warn("BUILD: legal docs source not configured; APK will not bundle the legal documents.")
+-            return@doLast
+-        }
+-
+-        require(legalDocsManifest.isFile) { "Missing legal docs manifest: $legalDocsManifest" }
+-        outputDir.deleteRecursively()
+-
+-        legalDocsManifest.readLines()
+-            .map { it.trim() }
+-            .filter { it.isNotEmpty() && !it.startsWith("#") }
+-            .forEach { line ->
+-                val fields = line.split(Regex("\\s+"), limit = 2)
+-                val expectedSha256 = fields.getOrNull(0) ?: error("Invalid legal docs manifest line: $line")
+-                val path = fields.getOrNull(1) ?: error("Invalid legal docs manifest line: $line")
+-
+-                val target = File(outputDir, path)
+-                target.parentFile.mkdirs()
+-                val localDoc = localRoot?.let { root -> File(root, path) }
+-                if (localDoc != null) {
+-                    require(localDoc.isFile) { "Legal doc not found in local dir: $localDoc" }
+-                    localDoc.copyTo(target, overwrite = true)
+-                } else {
+-                    // 走到此处必然处于远端下载路径，ref 与 token 已在入口判空
+-                    val remoteToken = token ?: throw GradleException("LEGAL_DOCS_TOKEN is required to fetch legal docs.")
+-                    val remoteRef = ref ?: throw GradleException("legal_docs_ref is required to fetch legal docs.")
+-                    downloadLegalDoc(
+-                        URL("https://raw.githubusercontent.com/$legalDocsRepo/$remoteRef/$path"),
+-                        target,
+-                        remoteToken
+-                    )
+-                }
+-
+-                val actualSha256 = target.sha256Hex()
+-                if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+-                    throw GradleException(
+-                        "Legal doc checksum mismatch: $path (expected $expectedSha256, actual $actualSha256)"
+-                    )
+-                }
+-            }
+-    }
+-}
+-
+-tasks.named("preBuild") { dependsOn(fetchLegalDocs) }
+-
+-androidComponents {
+-    onVariants { variant ->
+-        // 协议文件由 fetchLegalDocs 注入 build/legalAssets（fork/无密钥构建时该目录为空）
+-        variant.sources.assets?.addStaticSourceDirectory(
+-            layout.buildDirectory.dir("legalAssets").get().asFile.absolutePath
+-        )
+-    }
+-}
+-
+ android {
+@@ -221,5 +118,5 @@ android {
+         create("releaseBuild") {
+-            storeFile = file("zalith_launcher.jks")
++            storeFile = providers.environmentVariable("BLOCO_LEVE_KEYSTORE").orNull?.let { file(it) }
+             storePassword = getKeyFromLocal("STORE_PASSWORD", ".store_password.txt")
+-            keyAlias = "movtery_zalith"
++            keyAlias = "bloco_leve"
+             keyPassword = getKeyFromLocal("KEY_PASSWORD", ".key_password.txt")
+@@ -235,4 +132,3 @@ android {
+     defaultConfig {
+-        applicationId = zalithPackageName
+-        applicationIdSuffix = ".v2"
++        applicationId = "io.github.saviugulosobut.blocoleve"
+         minSdk = 26
+diff --git a/ZalithLauncher/gradle.properties b/ZalithLauncher/gradle.properties
+index 316fd21..16849c2 100644
+--- a/ZalithLauncher/gradle.properties
++++ b/ZalithLauncher/gradle.properties
+@@ -1,6 +1,6 @@
+ # launcher name & url
+-launcher_name=ZalithLauncher
+-launcher_app_name=Zalith Launcher
+-launcher_short_name=ZL2
+-url_home=https://github.com/ZalithLauncher/ZalithLauncher2
++launcher_name=BlocoLeve
++launcher_app_name=Bloco Leve
++launcher_short_name=BL
++url_home=https://github.com/saviugulosobut/Refazendo-jogo
+ 
+@@ -17,10 +17,3 @@ default_key_password=sfv72ghSSNQaadf99-Q69!2
+ # launcher version
+-launcher_version_code=200052
+-launcher_version_name=2.9.2
+-
+-# 协议文件私有库固定 commit
+-# 更新协议文本后，与本模块 legal-docs.sha256 校验清单一并更新
+-legal_docs_ref=15fb8ffeafca1ab73a5ab346c89321ce2d6d6932
+-
+-# 本地调试指向私有协议库的本地克隆
+-#legal_docs_local_dir=../legal-docs
+\ No newline at end of file
++launcher_version_code=200053
++launcher_version_name=2.9.2-bloco.2
+diff --git a/ZalithLauncher/src/main/assets/game/options.txt b/ZalithLauncher/src/main/assets/game/options.txt
+index 7c7b10f..093c93b 100644
+--- a/ZalithLauncher/src/main/assets/game/options.txt
++++ b/ZalithLauncher/src/main/assets/game/options.txt
+@@ -3,3 +3,3 @@ renderDistance:4
+ simulationDistance:5
+-particles:1
++particles:2
+ bobView:true
+@@ -7,7 +7,10 @@ anaglyph3d:false
+ advancedOpengl:false
+-maxFps:260
++maxFps:30
+ fboEnable:true
+ fancyGraphics:false
++graphicsMode:0
++entityDistanceScaling:0.75
+ ao:0
+-clouds:true
++clouds:false
++renderClouds:false
+ snooperEnabled:true
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
+index a53848d..019dbb5 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
+@@ -251,2 +251,5 @@ class GameLauncher(
+ 
++    // Let the game heap grow on demand while leaving the configured maximum intact.
++    override fun initialHeapMb(maxHeapMb: Int): Int = minOf(512, maxHeapMb)
++
+     override fun progressFinalUserArgs(args: MutableList<String>, ramAllocation: Int) {
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt
+index 78f6a4b..18ccf13 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt
+@@ -320,2 +320,4 @@ abstract class Launcher(
+ 
++    protected open fun initialHeapMb(maxHeapMb: Int): Int = maxHeapMb
++
+     /**
+@@ -328,40 +330,12 @@ abstract class Launcher(
+     ) {
+-        args.purgeArg("-Xms")
+-        args.purgeArg("-Xmx")
+-        args.purgeArg("-d32")
+-        args.purgeArg("-d64")
+-        args.purgeArg("-Xint")
+-        args.purgeArg("-XX:+UseTransparentHugePages")
+-        args.purgeArg("-XX:+UseLargePagesInMetaspace")
+-        args.purgeArg("-XX:+UseLargePages")
+-        args.purgeArg("-Dorg.lwjgl.opengl.libname")
+-        // Don't let the user specify a custom Freetype library (as the user is unlikely to specify a version compiled for Android)
+-        args.purgeArg("-Dorg.lwjgl.freetype.libname")
+-        // Overridden by us to specify the exact number of cores that the android system has
+-        args.purgeArg("-XX:ActiveProcessorCount")
+-
+-        //Add automatically generated args
+-        val ramAllocationString = ramAllocation.toString()
+-        args.add("-Xms${ramAllocationString}M")
+-        args.add("-Xmx${ramAllocationString}M")
+-
+-        args.add("-Dorg.lwjgl.openal.libname=${PathManager.DIR_NATIVE_LIB}/libopenal.so")
+-
+-        // Force LWJGL to use the Freetype library intended for it, instead of using the one
+-        // that we ship with Java (since it may be older than what's needed).
+-        // 始终指向 LWJGL 组件 natives 目录内的库，禁止回退到应用原生 libs 目录（其中不含 LWJGL 系库）
+-        args.add("-Dorg.lwjgl.freetype.libname=${File(lwjglNativesDir, "libfreetype.so").absolutePath}")
+-
+-        // Our spirv-cross is compiled shared, so it gets named shared.
+-        args.add("-Dorg.lwjgl.spvc.libname=spirv-cross-c-shared")
+-
+-        // We don't have jemalloc for our LWJGL so set the allocator to system to avoid error logs
+-        args.add("-Dorg.lwjgl.system.allocator=system")
+-
+-        // Some phones are not using the right number of cores, fix that
+-        args.add("-XX:ActiveProcessorCount=${java.lang.Runtime.getRuntime().availableProcessors()}")
+-    }
+-
+-    protected fun MutableList<String>.purgeArg(argStart: String) {
+-        removeIf { arg: String -> arg.startsWith(argStart) }
++        val prepared = VMLauncher.prepareJvmArgs(
++            args.toTypedArray(),
++            initialHeapMb(ramAllocation),
++            ramAllocation,
++            "${PathManager.DIR_NATIVE_LIB}/libopenal.so",
++            File(lwjglNativesDir, "libfreetype.so").absolutePath,
++            java.lang.Runtime.getRuntime().availableProcessors()
++        )
++        args.clear()
++        args.addAll(prepared)
+     }
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt
+index 5e2c0b9..f79af47 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt
+@@ -52,3 +52,3 @@ object RendererSettings : SettingsRegistry() {
+      */
+-    val resolutionRatio = intSetting("resolutionRatio", 100, 25..300)
++    val resolutionRatio = intSetting("resolutionRatio", 60, 25..300)
+ 
+@@ -82,3 +82,3 @@ object RendererSettings : SettingsRegistry() {
+      */
+-    val requestMaxRefreshRate = boolSetting("requestMaxRefreshRate", true)
++    val requestMaxRefreshRate = boolSetting("requestMaxRefreshRate", false)
+ 
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
+index 713edfc..57b258a 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
+@@ -343,14 +343,21 @@ private fun <E: TitledNavKey> TopBar(
+                 if (parent == null) {
+-                    if (festivals.isEmpty()) {
++                    Column {
++                        if (festivals.isEmpty()) {
++                            Text(
++                                text = BuildKeys.LAUNCHER_NAME,
++                                style = style,
++                                softWrap = softWarp,
++                                maxLines = maxLines
++                            )
++                        } else {
++                            FestivalTitleText(
++                                festivals = festivals,
++                                style = style,
++                                maxLines = maxLines
++                            )
++                        }
+                         Text(
+-                            text = BuildKeys.LAUNCHER_IDENTIFIER,
+-                            style = style,
+-                            softWrap = softWarp,
+-                            maxLines = maxLines
+-                        )
+-                    } else {
+-                        FestivalTitleText(
+-                            festivals = festivals,
+-                            style = style,
+-                            maxLines = maxLines
++                            text = stringResource(R.string.fork_unofficial),
++                            style = MaterialTheme.typography.labelSmall,
++                            maxLines = 1
+                         )
+diff --git a/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java b/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
+index af4c4ae..bde206b 100644
+--- a/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
++++ b/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
+@@ -9,2 +9,6 @@ public final class VMLauncher {
+     @Keep public static native int launchJVM(String[] args);
++
++    @Keep public static native String[] prepareJvmArgs(
++        String[] args, int initialHeapMb, int maxHeapMb, String openAl, String freetype, int processors
++    );
+ }
+diff --git a/ZalithLauncher/src/main/jni/Android.mk b/ZalithLauncher/src/main/jni/Android.mk
+index 33867e6..3ef8392 100644
+--- a/ZalithLauncher/src/main/jni/Android.mk
++++ b/ZalithLauncher/src/main/jni/Android.mk
+@@ -14,2 +14,9 @@ LOCAL_PATH := $(HERE_PATH)
+ 
++# The Rust launcher core is linked into the existing library so libjli is
++# resolved from the same Android linker namespace as the launcher bridges.
++include $(CLEAR_VARS)
++LOCAL_MODULE := bloco_launch_core
++LOCAL_SRC_FILES := ../../../../LaunchCore/libs/$(TARGET_ARCH_ABI)/libbloco_launch_core.a
++include $(PREBUILT_STATIC_LIBRARY)
++
+ include $(CLEAR_VARS)
+@@ -17,2 +24,3 @@ LOCAL_LDLIBS := -ldl -llog -landroid
+ LOCAL_MODULE := pojavexec
++LOCAL_STATIC_LIBRARIES := bloco_launch_core
+ LOCAL_SHARED_LIBRARIES := driver_helper
+diff --git a/ZalithLauncher/src/main/jni/jre_launcher.c b/ZalithLauncher/src/main/jni/jre_launcher.c
+index 6825433..09e438e 100644
+--- a/ZalithLauncher/src/main/jni/jre_launcher.c
++++ b/ZalithLauncher/src/main/jni/jre_launcher.c
+@@ -24,43 +24,16 @@
+  */
+-#include <android/log.h>
+-#include <dlfcn.h>
+ #include <errno.h>
+ #include <jni.h>
+-#include <stdio.h>
+-#include <stdlib.h>
+ #include <pthread.h>
+-#include <unistd.h>
+-// Boardwalk: missing include
++#include <signal.h>
++#include <stdbool.h>
++#include <stdio.h>
+ #include <string.h>
++#include <unistd.h>
+ 
+-#include "logger/logger.h"
+-#include "utils.h"
+ #include "environ/environ.h"
+ 
+-// Uncomment to try redirect signal handling to JVM
+-// #define TRY_SIG2JVM
+-
+-// PojavLancher: fixme: are these wrong?
+-#define FULL_VERSION "1.8.0-internal"
+-#define DOT_VERSION "1.8"
+-
+-static const char* const_progname = "java";
+-static const char* const_launcher = "openjdk";
+-static const char** const_jargs = NULL;
+-static const char** const_appclasspath = NULL;
+-static const jboolean const_javaw = JNI_FALSE;
+-static const jboolean const_cpwildcard = JNI_TRUE;
+-static const jint const_ergo_class = 0; // DEFAULT_POLICY
+-
+-typedef jint JLI_Launch_func(int argc, char ** argv, /* main argc, argc */
+-        int jargc, const char** jargv,          /* java args */
+-        int appclassc, const char** appclassv,  /* app classpath */
+-        const char* fullversion,                /* full version defined */
+-        const char* dotversion,                 /* dot version defined */
+-        const char* pname,                      /* program name */
+-        const char* lname,                      /* launcher name */
+-        jboolean javaargs,                      /* JAVA_ARGS */
+-        jboolean cpwildcard,                    /* classpath wildcard*/
+-        jboolean javaw,                         /* windows-only javaw */
+-        jint ergo                               /* ergonomics class policy */
++extern jint bloco_launch_jvm(JNIEnv *, jobjectArray, void (*prepare)(void));
++extern jobjectArray bloco_prepare_jvm_args(
++    JNIEnv *, jobjectArray, jint, jint, jstring, jstring, jint
+ );
+@@ -83,3 +56,3 @@ _Noreturn static void abort_waiter_handler(int signal) {
+     write(abort_waiter_data.pipe[1], &signal, sizeof(int));
+-    while(1) {}
++    for (;;) pause();
+ }
+@@ -90,2 +63,3 @@ static void abort_waiter_setup() {
+     struct sigaction sigactions[ntracked];
++    memset(sigactions, 0, sizeof(sigactions));
+     sigemptyset(&abort_waiter_data.tracked_sigset);
+@@ -96,2 +70,3 @@ static void abort_waiter_setup() {
+         sigactions[i].sa_handler = abort_waiter_handler;
++        sigemptyset(&sigactions[i].sa_mask);
+     }
+@@ -122,4 +97,3 @@ static void abort_waiter_setup() {
+ 
+-static jint launchJVM(int margc, char** margv) {
+-   void* libjli = dlopen("libjli.so", RTLD_LAZY | RTLD_GLOBAL);
++static void prepare_jvm_signals(void) {
+    struct sigaction clean_sa;
+@@ -137,58 +111,17 @@ static jint launchJVM(int margc, char** margv) {
+    abort_waiter_setup();
+-   // Boardwalk: silence
+-   // LOGD("JLI lib = %x", (int)libjli);
+-   if (NULL == libjli)
+-   {
+-       LOG_TO_E("JLI lib = NULL: %s", dlerror());
+-       return -1;
+-   }
+-   LOG_TO_D("Found JLI lib");
+-
+-   JLI_Launch_func *pJLI_Launch = (JLI_Launch_func *)dlsym(libjli, "JLI_Launch");
+-    // Boardwalk: silence
+-    // LOGD("JLI_Launch = 0x%x", *(int*)&pJLI_Launch);
+-
+-   if (NULL == pJLI_Launch)
+-   {
+-       LOG_TO_E("JLI_Launch = NULL");
+-       return -1;
+-   }
+-
+-   LOG_TO_D("Calling JLI_Launch");
+-
+-   return pJLI_Launch(margc, margv,
+-                   0, NULL, // sizeof(const_jargs) / sizeof(char *), const_jargs,
+-                   0, NULL, // sizeof(const_appclasspath) / sizeof(char *), const_appclasspath,
+-                   FULL_VERSION,
+-                   DOT_VERSION,
+-                   *margv, // (const_progname != NULL) ? const_progname : *margv,
+-                   *margv, // (const_launcher != NULL) ? const_launcher : *margv,
+-                   (const_jargs != NULL) ? JNI_TRUE : JNI_FALSE,
+-                   const_cpwildcard, const_javaw, const_ergo_class);
+-
+ }
+ 
+-JNIEXPORT jint JNICALL Java_com_oracle_dalvik_VMLauncher_launchJVM(JNIEnv *env, jclass clazz, jobjectArray argsArray) {
+-    jint res = 0;
+-
+-    // Save dalvik JNIEnv pointer for JVM launch thread
++JNIEXPORT jint JNICALL
++Java_com_oracle_dalvik_VMLauncher_launchJVM(JNIEnv *env, jclass clazz, jobjectArray args) {
++    // The LWJGL/AWT bridge needs the Android JNI environment on the launch thread.
+     pojav_environ->dalvikJNIEnvPtr_ANDROID = env;
++    return bloco_launch_jvm(env, args, prepare_jvm_signals);
++}
+ 
+-    if (argsArray == NULL)
+-    {
+-        LOG_TO_E("Args array null, returning");
+-        return 0;
+-    }
+-
+-    int argc = (*env)->GetArrayLength(env, argsArray);
+-    char **argv = convert_to_char_array(env, argsArray);
+-    LOG_TO_D("Done processing args");
+-
+-    res = launchJVM(argc, argv);
+-
+-    LOG_TO_D("Going to free args");
+-    free_char_array(env, argsArray, argv);
+-
+-    LOG_TO_D("Free done");
+-    return res;
++JNIEXPORT jobjectArray JNICALL
++Java_com_oracle_dalvik_VMLauncher_prepareJvmArgs(
++    JNIEnv *env, jclass clazz, jobjectArray args, jint initial_heap, jint max_heap,
++    jstring openal, jstring freetype, jint processors
++) {
++    return bloco_prepare_jvm_args(env, args, initial_heap, max_heap, openal, freetype, processors);
+ }
+diff --git a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
+index e421fdc..8c6daef 100644
+--- a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
++++ b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
+@@ -1551,2 +1551,3 @@
+     <string name="generic_retry">Tentar novamente</string>
++    <string name="fork_unofficial">Modificação não oficial</string>
+ </resources>
+diff --git a/ZalithLauncher/src/main/res/values/strings.xml b/ZalithLauncher/src/main/res/values/strings.xml
+index f6bd7f7..500a953 100644
+--- a/ZalithLauncher/src/main/res/values/strings.xml
++++ b/ZalithLauncher/src/main/res/values/strings.xml
+@@ -3248,2 +3248,3 @@
+     <string name="note_weaver_damping">Damping</string>
++    <string name="fork_unofficial">Unofficial modification</string>
+ </resources>

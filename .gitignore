@@ -1,4 +1,4 @@
-/target/
-/dist/
 /.build/
-/.bloco-leve-world*
+/rust/launch-core/target/
+/dist/
+/target/
