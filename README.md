@@ -16,16 +16,25 @@ O código em [rust/launch-core](rust/launch-core) prepara os argumentos da JVM e
 
 No [GitHub Actions](https://github.com/saviugulosobut/Refazendo-jogo/actions/workflows/apk.yml), abra uma execução concluída de **Gerar APK Android** e baixe o artefato **Bloco-Leve-arm64**. O APK está dentro do arquivo ZIP. Uma nova execução começa a cada alteração na branch `main`; também é possível iniciá-la com **Run workflow**. O artefato fica disponível por 14 dias.
 
-Cada execução do Actions gera uma nova assinatura: para instalar outro APK gerado pelo Actions, pode ser necessário desinstalar a versão anterior. Faça backup dos mundos antes de desinstalar. O APK do Actions inclui login Microsoft somente se o identificador OAuth do seu aplicativo estiver configurado como variável `MOTO_OAUTH_CLIENT_ID` no repositório.
-
-
-<!-- /coderabbit-ai-generated:v1 -->
-
 <!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:10eb3137dfee043d2c1c9034fbe7a9ef38e1b2037e7ad218531ebd7ad4300a63 -->
+<!-- coderabbit-ai-generated-section:v1:d589e5c0223491b06f6b7f62bc8500309d6a6ddd1199badd0f2a50f3ddb7f1a5 -->
 
-Para atualizar uma instalação local, mantenha a mesma chave em `.build/signing/`.
+Cada execução do Actions gera uma nova assinatura: para instalar outro APK gerado pelo Actions, pode ser necessário desinstalar a versão anterior. Faça backup dos mundos antes de desinstalar. Para atualizar uma instalação local, mantenha a mesma chave em `.build/signing/`.
+
+## Mods e pacotes
+
+Abra **Downloads → Mods**. O catálogo padrão é o Modrinth. Se uma instância do Minecraft já estiver selecionada, a busca começa com a versão do jogo e, quando suportado pelo catálogo, o carregador dessa instância. Você pode limpar esses filtros para explorar outras versões. Use a instalação rápida para escolher a instância de destino e revisar dependências.
+
+O Modrinth também é o catálogo padrão para modpacks, pacotes de recursos e shaders. O CurseForge continua disponível em compilações que forneçam `CURSEFORGE_API_KEY`. A busca online de mundos depende dele; sem a chave, ainda é possível importar um mundo pelo gerenciador de mundos.
+
+## Entrar com a Microsoft
+
+1. Abra **Contas → Adicionar conta → Microsoft**. Caso o APK não tenha um aplicativo configurado, cole o **ID do aplicativo (cliente)**. Esse é o identificador público exibido no portal Microsoft Entra. A senha e os códigos da sua conta ficam no site oficial da Microsoft.
+2. Use um aplicativo registrado para [contas Microsoft pessoais](https://learn.microsoft.com/en-us/entra/identity-platform/howto-modify-supported-accounts), com [fluxo de cliente público habilitado para obter um código de dispositivo](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code) e com acesso autorizado ao login de terceiros do Minecraft Java. O registro de um aplicativo por si só não garante esse acesso.
+3. Abra o navegador pelo launcher, cole o código temporário e autorize com a conta que tem o Minecraft Java. Volte ao launcher e aguarde a confirmação do perfil.
+
+Em **Configurar login Microsoft** você pode trocar o ID para os próximos logins. Se você mantém o repositório, pode pré-configurar o identificador público dos APKs do Actions com a variável `MOTO_OAUTH_CLIENT_ID`. Nenhum segredo do aplicativo é necessário no APK.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -39,13 +48,13 @@ cargo install cargo-ndk --version 4.1.2 --locked
 bash scripts/build-apk.sh
 ```
 
-O APK fica em `.build/Bloco-Leve-arm64.apk`. Para configurar o login Microsoft, use o identificador OAuth compatível do seu próprio aplicativo em <!-- coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
 
-<!-- coderabbit-ai-generated-section:v1:9708c815b5242521f91f27d7866000e5ae4be8479b653767f4e9a838db2e9bf9 -->
+<!-- coderabbit-ai-generated-section:v1:55643b1059c54ca8dea4800a3430887dea37a2958d988c3d7d428c7e65ae41c5 -->
 
-`OAUTH_CLIENT_ID`
+O APK fica em `.build/Bloco-Leve-arm64.apk`. Para incluir um identificador padrão no build local, defina `OAUTH_CLIENT_ID` com o ID público do seu aplicativo Microsoft. Os mundos e mods pertencem às instâncias do Minecraft; o Bloco Leve não migra automaticamente dados de outro launcher.
 
-<!-- /coderabbit-ai-generated:v1 -->. Sem essa configuração, o APK não configura o login Microsoft. Mods e mundos continuam pertencendo às instâncias do Minecraft; a instalação separada do Bloco Leve não migra automaticamente dados de outro launcher.
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Código fonte e testes
 

@@ -129,7 +129,7 @@ index b4dbdb4..98e38eb 100644
 +        applicationId = "io.github.saviugulosobut.blocoleve"
          minSdk = 26
 diff --git a/ZalithLauncher/gradle.properties b/ZalithLauncher/gradle.properties
-index 316fd21..16849c2 100644
+index 316fd21..2fb3a8e 100644
 --- a/ZalithLauncher/gradle.properties
 +++ b/ZalithLauncher/gradle.properties
 @@ -1,6 +1,6 @@
@@ -155,8 +155,8 @@ index 316fd21..16849c2 100644
 -# 本地调试指向私有协议库的本地克隆
 -#legal_docs_local_dir=../legal-docs
 \ No newline at end of file
-+launcher_version_code=200053
-+launcher_version_name=2.9.2-bloco.2
++launcher_version_code=200054
++launcher_version_name=2.9.2-bloco.3
 diff --git a/ZalithLauncher/src/main/assets/game/options.txt b/ZalithLauncher/src/main/assets/game/options.txt
 index 7c7b10f..093c93b 100644
 --- a/ZalithLauncher/src/main/assets/game/options.txt
@@ -179,6 +179,162 @@ index 7c7b10f..093c93b 100644
 +clouds:false
 +renderClouds:false
  snooperEnabled:true
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
+index 2ecb408..2559c63 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
+@@ -33,2 +33,3 @@ import com.movtery.zalithlauncher.game.account.microsoft.AsyncStatus
+ import com.movtery.zalithlauncher.game.account.microsoft.AuthType
++import com.movtery.zalithlauncher.game.account.microsoft.configuredMicrosoftClientId
+ import com.movtery.zalithlauncher.game.account.microsoft.fetchDeviceCodeResponse
+@@ -36,2 +37,3 @@ import com.movtery.zalithlauncher.game.account.microsoft.getTokenResponse
+ import com.movtery.zalithlauncher.game.account.microsoft.microsoftAuthAsync
++import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
+ import com.movtery.zalithlauncher.path.DOWNLOAD_OKHTTP_CLIENT
+@@ -109,3 +111,5 @@ fun microsoftLogin(
+             task.updateMessage(androidText(R.string.account_microsoft_fetch_device_code))
+-            val deviceCode = fetchDeviceCodeResponse(coroutineContext)
++            val clientId = configuredMicrosoftClientId()
++                ?: throw AccountLoginException(LoginError.Local(context.getString(R.string.bloco_microsoft_app_summary)))
++            val deviceCode = fetchDeviceCodeResponse(clientId, coroutineContext)
+             Logger.debug(TAG, "Device code received, verification url: ${deviceCode.verificationUrl}, expires in ${deviceCode.expiresIn}s")
+@@ -125,3 +129,3 @@ fun microsoftLogin(
+             task.updateMessage(androidText(R.string.account_microsoft_get_token, deviceCode.userCode))
+-            val tokenResponse = getTokenResponse(deviceCode, coroutineContext) { time ->
++            val tokenResponse = getTokenResponse(deviceCode, clientId, coroutineContext) { time ->
+                 if (useSystemBrowser) {
+@@ -150,2 +154,3 @@ fun microsoftLogin(
+                 tokenResponse.accessToken,
++                clientId = clientId,
+                 updateProgress = task::updateProgress,
+@@ -183,2 +188,3 @@ private suspend fun microsoftAuth(
+     accessToken: String = "NULL",
++    clientId: String?,
+     updateProgress: (Float) -> Unit,
+@@ -186,3 +192,3 @@ private suspend fun microsoftAuth(
+ ): Account {
+-    return microsoftAuthAsync(authType, refreshToken, accessToken) { asyncStatus ->
++    return microsoftAuthAsync(authType, refreshToken, accessToken, clientId) { asyncStatus ->
+         when (asyncStatus) {
+@@ -244,2 +250,3 @@ suspend fun Account.refreshMicrosoft(task: Task) {
+         accessToken,
++        clientId = validMicrosoftClientId(clientToken),
+         updateProgress = task::updateProgress,
+@@ -249,2 +256,3 @@ suspend fun Account.refreshMicrosoft(task: Task) {
+         this.accessToken = newAcc.accessToken
++        this.expiresAt = newAcc.expiresAt
+         this.clientToken = newAcc.clientToken
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
+index 75db667..4b1333e 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
+@@ -48,3 +48,3 @@ import com.movtery.zalithlauncher.utils.network.safeBodyAsText
+ import com.movtery.zalithlauncher.utils.network.submitForm
+-import com.movtery.zalithlauncher.utils.string.toUuidStr
++import com.movtery.zalithlauncher.setting.MiscSettings
+ import io.ktor.client.plugins.*
+@@ -72,2 +72,10 @@ private val SCOPES = listOf("XboxLive.signin", "offline_access", "openid", "prof
+ private const val TENANT = "/consumers"
++private val clientIdPattern = Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
++
++fun validMicrosoftClientId(value: String): String? =
++    value.trim().takeIf(clientIdPattern::matches)
++
++fun configuredMicrosoftClientId(): String? =
++    validMicrosoftClientId(MiscSettings.microsoftClientId.getValue())
++        ?: validMicrosoftClientId(BuildKeys.OAUTH_CLIENT_ID)
+ 
+@@ -89,3 +97,3 @@ const val MINECRAFT_SERVICES_URL = "https://api.minecraftservices.com"
+  */
+-suspend fun fetchDeviceCodeResponse(context: CoroutineContext): DeviceCodeResponse = coroutineScope {
++suspend fun fetchDeviceCodeResponse(clientId: String, context: CoroutineContext): DeviceCodeResponse = coroutineScope {
+     try {
+@@ -95,3 +103,3 @@ suspend fun fetchDeviceCodeResponse(context: CoroutineContext): DeviceCodeRespon
+                 parameters = Parameters.build {
+-                    append("client_id", BuildKeys.OAUTH_CLIENT_ID)
++                    append("client_id", clientId)
+                     append("scope", SCOPES.joinToString(" "))
+@@ -112,2 +120,3 @@ suspend fun getTokenResponse(
+     codeResponse: DeviceCodeResponse,
++    clientId: String,
+     context: CoroutineContext,
+@@ -140,4 +149,3 @@ suspend fun getTokenResponse(
+                         append("device_code", codeResponse.deviceCode)
+-                        append("client_id", BuildKeys.OAUTH_CLIENT_ID)
+-                        append("tenant", TENANT)
++                        append("client_id", clientId)
+                     }
+@@ -155,3 +163,3 @@ suspend fun getTokenResponse(
+                 "slow_down" -> {
+-                    pollingInterval += 1000L
++                    pollingInterval += 5000L
+                     Logger.debug(TAG, "Slowing down polling to ${pollingInterval}ms")
+@@ -234,2 +242,3 @@ suspend fun microsoftAuthAsync(
+     accessToken: String = "NULL",
++    clientId: String?,
+     statusUpdate: (AsyncStatus) -> Unit,
+@@ -237,3 +246,3 @@ suspend fun microsoftAuthAsync(
+     val (finalAccessToken, newRefreshToken) = when (authType) {
+-        AuthType.Refresh -> refreshAccessToken(refreshToken, statusUpdate)
++        AuthType.Refresh -> refreshAccessToken(refreshToken, clientId, statusUpdate)
+         else -> Pair(accessToken, refreshToken)
+@@ -250,3 +259,3 @@ suspend fun microsoftAuthAsync(
+ 
+-    return@coroutineScope createAccount(authResponse, newRefreshToken, xblToken.second, statusUpdate)
++    return@coroutineScope createAccount(authResponse, newRefreshToken, xblToken.second, clientId, statusUpdate)
+ }
+@@ -276,2 +285,3 @@ private suspend fun refreshAccessToken(
+     refreshToken: String,
++    clientId: String?,
+     update: (AsyncStatus) -> Unit
+@@ -280,2 +290,8 @@ private suspend fun refreshAccessToken(
+ 
++    // Older accounts did not store their app registration and used the legacy Live endpoint.
++    val appId = clientId ?: validMicrosoftClientId(BuildKeys.OAUTH_CLIENT_ID)
++        ?: throw AccountLoginException(LoginError.CredentialsExpired(stage = LoginStage.MICROSOFT_TOKEN))
++    val url = if (clientId != null) "$MICROSOFT_AUTH_URL$TENANT/oauth2/v2.0/token"
++        else "$LIVE_AUTH_URL/oauth20_token.srf"
++
+     return withRetry {
+@@ -283,5 +299,6 @@ private suspend fun refreshAccessToken(
+             val response = submitForm<JsonObject>(
+-                url = "$LIVE_AUTH_URL/oauth20_token.srf",
++                url = url,
+                 parameters = Parameters.build {
+-                    append("client_id", BuildKeys.OAUTH_CLIENT_ID)
++                    append("client_id", appId)
++                    if (clientId != null) append("scope", SCOPES.joinToString(" "))
+                     append("refresh_token", refreshToken)
+@@ -429,2 +446,3 @@ private suspend fun createAccount(
+     uhs: String,
++    clientId: String?,
+     statusUpdate: (AsyncStatus) -> Unit
+@@ -447,3 +465,5 @@ private suspend fun createAccount(
+         this.accountType = AccountType.MICROSOFT.tag
+-        this.clientToken = BuildKeys.LAUNCHER_NAME.toUuidStr().replace("-", "")
++        // The existing clientToken field belongs to each account type. For Microsoft,
++        // a saved app ID binds future refreshes to the same application registration.
++        if (clientId != null) this.clientToken = clientId
+         this.profileId = profileId
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt
+index c51ef4c..ebdca43 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt
+@@ -21,2 +21,3 @@ package com.movtery.zalithlauncher.game.download.addon.platform
+ import android.os.Parcelable
++import com.movtery.zalithlauncher.BuildKeys
+ import kotlinx.parcelize.Parcelize
+@@ -34,3 +35,8 @@ enum class Platform(val displayName: String): Parcelable {
+     @SerialName("MODRINTH")
+-    MODRINTH("Modrinth")
++    MODRINTH("Modrinth");
++
++    val isConfigured: Boolean
++        get() = this != CURSEFORGE || BuildKeys.CURSEFORGE_API.isNotBlank()
++
++    fun availableCatalog(): Platform = if (isConfigured) this else MODRINTH
+ }
+\ No newline at end of file
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
 index a53848d..019dbb5 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
@@ -249,6 +405,35 @@ index 78f6a4b..18ccf13 100644
 +        args.clear()
 +        args.addAll(prepared)
      }
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt
+index b5771a7..d597a3c 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt
+@@ -30,2 +30,4 @@ object MiscSettings : SettingsRegistry() {
+ 
++    val microsoftClientId = stringSetting("microsoftClientId", "")
++
+     /**
+@@ -63,3 +65,3 @@ object MiscSettings : SettingsRegistry() {
+      */
+-    val searchModPlatform = enumSetting("searchModPlatform", Platform.CURSEFORGE)
++    val searchModPlatform = enumSetting("searchModPlatform", Platform.MODRINTH)
+ 
+@@ -68,3 +70,3 @@ object MiscSettings : SettingsRegistry() {
+      */
+-    val searchModpackPlatform = enumSetting("searchModpackPlatform", Platform.CURSEFORGE)
++    val searchModpackPlatform = enumSetting("searchModpackPlatform", Platform.MODRINTH)
+ 
+@@ -73,3 +75,3 @@ object MiscSettings : SettingsRegistry() {
+      */
+-    val searchResourcePackPlatform = enumSetting("searchResourcePackPlatform", Platform.CURSEFORGE)
++    val searchResourcePackPlatform = enumSetting("searchResourcePackPlatform", Platform.MODRINTH)
+ 
+@@ -78,3 +80,3 @@ object MiscSettings : SettingsRegistry() {
+      */
+-    val searchShadersPlatform = enumSetting("searchShadersPlatform", Platform.CURSEFORGE)
++    val searchShadersPlatform = enumSetting("searchShadersPlatform", Platform.MODRINTH)
+ 
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt
 index 5e2c0b9..f79af47 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/RendererSettings.kt
@@ -263,6 +448,343 @@ index 5e2c0b9..f79af47 100644
 -    val requestMaxRefreshRate = boolSetting("requestMaxRefreshRate", true)
 +    val requestMaxRefreshRate = boolSetting("requestMaxRefreshRate", false)
  
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
+index 8aeecbc..f76fc71 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
+@@ -66,4 +66,7 @@ import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
+ import com.movtery.zalithlauncher.game.account.isMicrosoftLogging
++import com.movtery.zalithlauncher.game.account.microsoft.configuredMicrosoftClientId
++import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
+ import com.movtery.zalithlauncher.game.account.wardrobe.toArmModel
+ import com.movtery.zalithlauncher.game.account.yggdrasil.PlayerProfile
++import com.movtery.zalithlauncher.setting.MiscSettings
+ import com.movtery.zalithlauncher.ui.AndroidStringText
+@@ -92,2 +95,3 @@ import com.movtery.zalithlauncher.ui.screens.content.elements.LoginMenuDialog
+ import com.movtery.zalithlauncher.ui.screens.content.elements.LoginMenuOperation
++import com.movtery.zalithlauncher.ui.screens.content.elements.MicrosoftClientIdDialog
+ import com.movtery.zalithlauncher.ui.screens.content.elements.MicrosoftLoginMethodDialog
+@@ -376,4 +380,26 @@ private fun MicrosoftLoginOperation(
+ ) {
++    fun update(next: MicrosoftLoginOperation) {
++        actions.onIntent(AccountManageIntent.UpdateMicrosoftLoginOp(next))
++    }
++
++    val clientId = validMicrosoftClientId(MiscSettings.microsoftClientId.state) ?: configuredMicrosoftClientId()
++    if (operation != MicrosoftLoginOperation.None &&
++        (operation == MicrosoftLoginOperation.ConfigureClient || clientId == null)
++    ) {
++        MicrosoftClientIdDialog(
++            clientId = clientId,
++            onDismiss = {
++                update(if (operation == MicrosoftLoginOperation.ConfigureClient)
++                    MicrosoftLoginOperation.SelectBrowser else MicrosoftLoginOperation.None)
++            },
++            onSaved = {
++                update(if (operation == MicrosoftLoginOperation.ConfigureClient)
++                    MicrosoftLoginOperation.SelectBrowser else operation)
++            }
++        )
++        return
++    }
++
+     when (operation) {
+-        is MicrosoftLoginOperation.None -> {}
++        is MicrosoftLoginOperation.None, is MicrosoftLoginOperation.ConfigureClient -> {}
+         is MicrosoftLoginOperation.Tip -> {
+@@ -399,2 +425,3 @@ private fun MicrosoftLoginOperation(
+             MicrosoftLoginMethodDialog(
++                onConfigureClient = { update(MicrosoftLoginOperation.ConfigureClient) },
+                 onDismissRequest = {
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt
+index a0211a9..68bcddd 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt
+@@ -44,3 +44,3 @@ class DownloadModViewModel : ViewModel() {
+     /** 当前匹配的目标平台 */
+-    var currentPlatform: Platform = MiscSettings.searchModPlatform.getValue()
++    var currentPlatform: Platform = MiscSettings.searchModPlatform.getValue().availableCatalog()
+         private set
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Filter.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Filter.kt
+index 8ff4534..5ed5055 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Filter.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Filter.kt
+@@ -590,3 +590,3 @@ fun PlatformListLayout(
+         modifier = modifier,
+-        items = Platform.entries,
++        items = Platform.entries.filter(Platform::isConfigured),
+         selectionMode = FilterSelectionMode.Single,
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Result.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Result.kt
+index a70c050..ca5ba07 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Result.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/elements/_Search.Result.kt
+@@ -107,2 +107,3 @@ sealed interface SearchAddonState {
+     data class Error(val message: AndroidStringText): SearchAddonState
++    data class Unavailable(val message: AndroidStringText): SearchAddonState
+ }
+@@ -135,3 +136,3 @@ fun ResultListLayout(
+         isRefreshing = false,
+-        enabled = searchState !is SearchAddonState.Searching,
++        enabled = searchState !is SearchAddonState.Searching && searchState !is SearchAddonState.Unavailable,
+         onRefresh = onReload
+@@ -154,2 +155,8 @@ fun ResultListLayout(
+                 val page = searchState.page
++                if (page.data.isEmpty()) {
++                    Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
++                        AndroidStringText(text = androidText(R.string.bloco_catalog_empty))
++                    }
++                    return@PullToRefreshLayout
++                }
+ 
+@@ -214,2 +221,7 @@ fun ResultListLayout(
+             }
++            is SearchAddonState.Unavailable -> {
++                Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
++                    AndroidStringText(text = searchState.message)
++                }
++            }
+             is SearchAddonState.Error -> {
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchAddonScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchAddonScreen.kt
+index 1d1f4fd..ad4deeb 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchAddonScreen.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchAddonScreen.kt
+@@ -36,2 +36,3 @@ import androidx.lifecycle.viewModelScope
+ import androidx.lifecycle.viewmodel.compose.viewModel
++import com.movtery.zalithlauncher.R
+ import com.movtery.zalithlauncher.game.download.addon.platform.Platform
+@@ -52,2 +53,3 @@ import com.movtery.zalithlauncher.game.versioninfo.MinecraftVersions
+ import com.movtery.zalithlauncher.game.versioninfo.popularVersions
++import com.movtery.zalithlauncher.ui.androidText
+ import com.movtery.zalithlauncher.ui.base.BaseScreen
+@@ -66,2 +68,3 @@ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.Job
++import kotlinx.coroutines.delay
+ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -82,3 +85,4 @@ private class SearchScreenViewModel(
+     initialPlatform: Platform,
+-    private val platformClasses: PlatformClasses
++    private val platformClasses: PlatformClasses,
++    initialFilter: PlatformSearchFilter
+ ): ViewModel() {
+@@ -88,3 +92,3 @@ private class SearchScreenViewModel(
+     var searchPlatform by mutableStateOf(initialPlatform)
+-    var searchFilter by mutableStateOf(PlatformSearchFilter())
++    var searchFilter by mutableStateOf(initialFilter)
+ 
+@@ -107,12 +111,9 @@ private class SearchScreenViewModel(
+         currentSearchMCMODSJob?.cancel()
++        _searchedMcMods.value = emptyList()
++        if (searchName.isBlank()) return
+         currentSearchMCMODSJob = viewModelScope.launch {
+-            val result = try {
+-                searchName.searchMcMods(classes = platformClasses) ?: emptyList()
+-            } catch (_: CancellationException) {
+-                emptyList()
+-            }.take(20) //仅展示20个搜索结果
+-            withContext(Dispatchers.Main) {
+-                _searchedMcMods.update { result }
+-            }
+-            currentSearchMCMODSJob = null
++            // Avoid sending an autocomplete request for every keystroke.
++            delay(350)
++            val result = searchName.trim().searchMcMods(classes = platformClasses).orEmpty().take(20)
++            _searchedMcMods.value = result
+         }
+@@ -191,2 +192,8 @@ private class SearchScreenViewModel(
+         currentSearchJob?.cancel() //取消上一个搜索
++        if (!searchPlatform.isConfigured) {
++            searchResult = SearchAddonState.Unavailable(
++                androidText(R.string.bloco_curseforge_unavailable)
++            )
++            return
++        }
+ 
+@@ -211,3 +218,3 @@ private class SearchScreenViewModel(
+         search()
+-        refreshVerSuggestions("")
++        refreshVerSuggestions(searchFilter.gameVersion)
+         viewModelScope.launch {
+@@ -232,3 +239,4 @@ private fun rememberSearchAddonViewModel(
+     initialPlatform: Platform,
+-    platformClasses: PlatformClasses
++    platformClasses: PlatformClasses,
++    initialFilter: PlatformSearchFilter
+ ): SearchScreenViewModel {
+@@ -238,3 +246,3 @@ private fun rememberSearchAddonViewModel(
+     ) {
+-        SearchScreenViewModel(initialPlatform, platformClasses)
++        SearchScreenViewModel(initialPlatform, platformClasses, initialFilter)
+     }
+@@ -269,2 +277,3 @@ fun SearchAddonScreen(
+     initialPlatform: Platform,
++    initialFilter: PlatformSearchFilter = PlatformSearchFilter(),
+     onPlatformChange: (Platform) -> Unit = {},
+@@ -282,4 +291,5 @@ fun SearchAddonScreen(
+         navKey = screenKey,
+-        initialPlatform = initialPlatform,
+-        platformClasses = platformClasses
++        initialPlatform = if (platformClasses.modrinth == null) initialPlatform else initialPlatform.availableCatalog(),
++        platformClasses = platformClasses,
++        initialFilter = initialFilter
+     )
+@@ -372,3 +382,3 @@ fun SearchAddonScreen(
+                 contentPadding = PaddingValues(top = 12.dp, bottom = 12.dp, end = 12.dp),
+-                enablePlatform = enablePlatform,
++                enablePlatform = enablePlatform && Platform.entries.count(Platform::isConfigured) > 1,
+                 searchPlatform = viewModel.searchPlatform,
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchIdScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchIdScreen.kt
+index 0993b43..37fefae 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchIdScreen.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchIdScreen.kt
+@@ -125,3 +125,3 @@ private class SearchIdViewModel: ViewModel() {
+     var projectId by mutableStateOf("")
+-    var platform by mutableStateOf(Platform.CURSEFORGE)
++    var platform by mutableStateOf(Platform.MODRINTH)
+ 
+@@ -133,3 +133,3 @@ private class SearchIdViewModel: ViewModel() {
+     fun search() {
+-        val id = projectId
++        val id = projectId.trim()
+         val platform0 = platform
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchModScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchModScreen.kt
+index 5929100..428bf5a 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchModScreen.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/addon/search/SearchModScreen.kt
+@@ -25,2 +25,3 @@ import com.movtery.zalithlauncher.game.download.addon.platform.PlatformClasses
+ import com.movtery.zalithlauncher.game.download.addon.platform.PlatformSearchData
++import com.movtery.zalithlauncher.game.download.addon.platform.PlatformSearchFilter
+ import com.movtery.zalithlauncher.game.download.addon.platform.curseforge.models.CurseForgeModCategory
+@@ -30,3 +31,5 @@ import com.movtery.zalithlauncher.game.download.addon.platform.modrinth.models.M
+ import com.movtery.zalithlauncher.game.download.addon.platform.modrinth.models.modrinthModLoaderFilters
++import com.movtery.zalithlauncher.game.version.installed.VersionsManager
+ import com.movtery.zalithlauncher.game.version.mod.InstalledMod
++import com.movtery.zalithlauncher.game.versioninfo.MinecraftVersion
+ import com.movtery.zalithlauncher.setting.MiscSettings
+@@ -47,3 +50,18 @@ fun SearchModScreen(
+     val initialPlatform = remember {
+-        MiscSettings.searchModPlatform.getValue()
++        MiscSettings.searchModPlatform.getValue().availableCatalog()
++    }
++    val initialFilter = remember(initialPlatform) {
++        val version = VersionsManager.currentVersion.value?.getVersionInfo()
++        val loaders = when (initialPlatform) {
++            Platform.CURSEFORGE -> curseForgeModLoaderFilters
++            Platform.MODRINTH -> modrinthModLoaderFilters
++        }
++        PlatformSearchFilter(
++            gameVersion = version?.takeIf {
++                initialPlatform != Platform.CURSEFORGE || it.type == MinecraftVersion.Type.Release
++            }?.minecraftVersion.orEmpty(),
++            modloader = loaders.firstOrNull {
++                it.getDisplayName() == version?.primaryLoader?.loader?.displayName
++            }
++        )
+     }
+@@ -57,2 +75,3 @@ fun SearchModScreen(
+         initialPlatform = initialPlatform,
++        initialFilter = initialFilter,
+         onPlatformChange = {
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
+index 2e6a1e2..cc188eb 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
+@@ -113,2 +113,5 @@ import com.movtery.petlib.ArmModel
+ import com.movtery.petlib.PetAnimation
++import com.movtery.zalithlauncher.ui.components.SimpleEditDialog
++import com.movtery.zalithlauncher.setting.MiscSettings
++import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
+ import com.movtery.zalithlauncher.BuildKeys
+@@ -186,2 +189,3 @@ sealed interface MicrosoftLoginOperation {
+     data object None : MicrosoftLoginOperation
++    data object ConfigureClient : MicrosoftLoginOperation
+ 
+@@ -696,2 +700,38 @@ fun MicrosoftLoginTipDialog(
+ 
++@Composable
++fun MicrosoftClientIdDialog(
++    clientId: String?,
++    onDismiss: () -> Unit,
++    onSaved: () -> Unit
++) {
++    var value by rememberSaveable { mutableStateOf(clientId.orEmpty()) }
++    var showError by rememberSaveable { mutableStateOf(false) }
++    SimpleEditDialog(
++        title = stringResource(R.string.bloco_microsoft_app_title),
++        value = value,
++        onValueChange = {
++            value = it
++            showError = false
++        },
++        label = { Text(stringResource(R.string.bloco_microsoft_app_label)) },
++        supportingText = {
++            Text(stringResource(
++                if (showError) R.string.bloco_microsoft_app_invalid else R.string.bloco_microsoft_app_summary
++            ))
++        },
++        isError = showError,
++        singleLine = true,
++        onDismissRequest = onDismiss,
++        onConfirm = {
++            val appId = validMicrosoftClientId(value)
++            if (appId == null) {
++                showError = true
++            } else {
++                MiscSettings.microsoftClientId.save(appId)
++                onSaved()
++            }
++        }
++    )
++}
++
+ @Composable
+@@ -700,3 +740,4 @@ fun MicrosoftLoginMethodDialog(
+     onSystemBrowser: () -> Unit,
+-    onInternalBrowser: () -> Unit
++    onInternalBrowser: () -> Unit,
++    onConfigureClient: () -> Unit
+ ) {
+@@ -754,2 +795,9 @@ fun MicrosoftLoginMethodDialog(
+                         }
++                        PositionFilledTonalButton(
++                            modifier = Modifier.fillMaxWidth(),
++                            position = ButtonPosition.Middle,
++                            onClick = onConfigureClient
++                        ) {
++                            MarqueeText(text = stringResource(R.string.bloco_microsoft_app_title))
++                        }
+                         PositionFilledTonalButton(
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt
+index bdc5e9b..4716a2f 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt
+@@ -57,2 +57,5 @@ import androidx.compose.ui.unit.dp
+ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.movtery.zalithlauncher.setting.MiscSettings
++import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
++import com.movtery.zalithlauncher.game.account.microsoft.configuredMicrosoftClientId
+ import com.movtery.zalithlauncher.R
+@@ -326,2 +329,5 @@ fun LaunchGameOperation(
+                 var selectLoginMethod by remember { mutableStateOf(false) }
++                var editClientId by remember { mutableStateOf(false) }
++                val clientId = validMicrosoftClientId(MiscSettings.microsoftClientId.state)
++                    ?: configuredMicrosoftClientId()
+ 
+@@ -353,4 +359,14 @@ fun LaunchGameOperation(
+ 
+-                if (selectLoginMethod) {
++                if (selectLoginMethod && (editClientId || clientId == null)) {
++                    MicrosoftClientIdDialog(
++                        clientId = clientId,
++                        onDismiss = {
++                            editClientId = false
++                            if (clientId == null) selectLoginMethod = false
++                        },
++                        onSaved = { editClientId = false }
++                    )
++                } else if (selectLoginMethod) {
+                     MicrosoftLoginMethodDialog(
++                        onConfigureClient = { editClientId = true },
+                         onDismissRequest = {
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
 index 713edfc..57b258a 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
@@ -474,18 +996,30 @@ index 6825433..09e438e 100644
 +    return bloco_prepare_jvm_args(env, args, initial_heap, max_heap, openal, freetype, processors);
  }
 diff --git a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-index e421fdc..8c6daef 100644
+index e421fdc..df5a739 100644
 --- a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
 +++ b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-@@ -1551,2 +1551,3 @@
+@@ -1551,2 +1551,9 @@
      <string name="generic_retry">Tentar novamente</string>
 +    <string name="fork_unofficial">Modificação não oficial</string>
++    <string name="bloco_catalog_empty">Nenhum resultado. Confira o nome ou limpe os filtros de versão do Minecraft e carregador de mods.</string>
++    <string name="bloco_curseforge_unavailable">O catálogo de mundos usa o CurseForge. Este APK não tem a chave desse catálogo. Você ainda pode importar mundos salvos no seu dispositivo.</string>
++    <string name="bloco_microsoft_app_title">Configurar login Microsoft</string>
++    <string name="bloco_microsoft_app_label">ID do aplicativo (cliente)</string>
++    <string name="bloco_microsoft_app_summary">Informe o ID público de um aplicativo registrado para contas Microsoft pessoais e autorizado a entrar no Minecraft Java. Digite sua senha somente no site da Microsoft.</string>
++    <string name="bloco_microsoft_app_invalid">Informe o ID completo do aplicativo (36 caracteres, incluindo os hífens).</string>
  </resources>
 diff --git a/ZalithLauncher/src/main/res/values/strings.xml b/ZalithLauncher/src/main/res/values/strings.xml
-index f6bd7f7..500a953 100644
+index f6bd7f7..0c29bd6 100644
 --- a/ZalithLauncher/src/main/res/values/strings.xml
 +++ b/ZalithLauncher/src/main/res/values/strings.xml
-@@ -3248,2 +3248,3 @@
+@@ -3248,2 +3248,9 @@
      <string name="note_weaver_damping">Damping</string>
 +    <string name="fork_unofficial">Unofficial modification</string>
++    <string name="bloco_catalog_empty">No results. Check the name or try clearing the Minecraft version or loader filters.</string>
++    <string name="bloco_curseforge_unavailable">World downloads use CurseForge. This build has no CurseForge API key. You can still import world files from your device.</string>
++    <string name="bloco_microsoft_app_title">Configure Microsoft sign-in</string>
++    <string name="bloco_microsoft_app_label">Application (client) ID</string>
++    <string name="bloco_microsoft_app_summary">Enter the public ID of an application registered for personal Microsoft accounts and authorized to sign in to Minecraft Java. You will enter your password only on the Microsoft website.</string>
++    <string name="bloco_microsoft_app_invalid">Enter the full application ID (36 characters, including hyphens).</string>
  </resources>
