@@ -91,7 +91,23 @@ export KEY_PASSWORD="$STORE_PASSWORD"
 export BLOCO_LEVE_KEYSTORE="$signing/keystore.jks"
 
 cd -- "$source_dir"
-bash ./gradlew :ZalithLauncher:assembleRelease -Darch=arm64 --max-workers=2
+build_log=$(mktemp "$project/.build/gradle-log.XXXXXXXX")
+trap 'rm -f -- "$build_log"' EXIT
+for attempt in 1 2 3; do
+    if bash ./gradlew :ZalithLauncher:assembleRelease -Darch=arm64 --max-workers=2 2>&1 | tee "$build_log"; then
+        break
+    else
+        statuses=("${PIPESTATUS[@]}")
+    fi
+    if (( statuses[1] != 0 )); then
+        exit "${statuses[1]}"
+    fi
+    if (( attempt == 3 )) || ! grep -Fq "could not resolve plugin artifact 'org.gradle.toolchains.foojay-resolver-convention:" "$build_log"; then
+        exit "${statuses[0]}"
+    fi
+    echo "Não foi possível baixar o plugin Java do Gradle. Nova tentativa em 15 segundos." >&2
+    sleep 15
+done
 version=$(sed -n 's/^launcher_version_name=//p' ZalithLauncher/gradle.properties)
 name=$(sed -n 's/^launcher_name=//p' ZalithLauncher/gradle.properties)
 apk="ZalithLauncher/build/outputs/apk/release/$name-$version-arm64-v8a.apk"
