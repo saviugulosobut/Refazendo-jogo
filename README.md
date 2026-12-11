@@ -22,7 +22,21 @@ No [GitHub Actions](https://github.com/saviugulosobut/Refazendo-jogo/actions/wor
 
 Cada execução do Actions gera uma nova assinatura: para instalar outro APK gerado pelo Actions, pode ser necessário desinstalar a versão anterior. Faça backup dos mundos antes de desinstalar. Para atualizar uma instalação local, mantenha a mesma chave em `.build/signing/`.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dda0f066573be3baf57f4cbca0b0f6c378faa52f975a4895b5c997b4fa5397c9 -->
+
+## Jogar a 26.4 no Moto G14
+
+1. Selecione a instância **26.4** e toque na engrenagem ao lado dela.
+2. Toque em **Aplicar modo leve para 26.4** e confirme; volte ao menu antes de iniciar. O perfil seleciona **OpenGL + MobileGlues**, resolução global de **45%**, renderização de **3 chunks**, simulação de **5 chunks**, partículas mínimas e limite de **30 FPS**.
+3. O perfil preserva mundos, teclas e mods. Ele modifica as opções gráficas da pasta atual; versões que compartilham a pasta usam o mesmo arquivo. Antes da primeira alteração, o launcher salva `options.txt.bloco26.bak`. Com o jogo fechado, você pode restaurar esse arquivo como `options.txt` e ajustar a API, o renderizador e a resolução nas configurações.
+
+A 26.4 oferece OpenGL. Selecionar OpenGL dispensa a verificação de Vulkan no início; se o modo automático preferir Vulkan e o driver não atender aos requisitos, o launcher tenta OpenGL na 26.4. A opção explícita Vulkan mantém a checagem. O perfil reduz a carga de renderização; o desempenho depende do driver, mundo e mods.
+
 ## Mods e pacotes
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Abra **Downloads → Mods**. O catálogo padrão é o Modrinth. Se uma instância do Minecraft já estiver selecionada, a busca começa com a versão do jogo e, quando suportado pelo catálogo, o carregador dessa instância. Você pode limpar esses filtros para explorar outras versões. Use a instalação rápida para escolher a instância de destino e revisar dependências.
 
@@ -34,7 +48,13 @@ O Modrinth também é o catálogo padrão para modpacks, pacotes de recursos e s
 2. Use um aplicativo registrado para [contas Microsoft pessoais](https://learn.microsoft.com/en-us/entra/identity-platform/howto-modify-supported-accounts), com [fluxo de cliente público habilitado para obter um código de dispositivo](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code) e com acesso autorizado ao login de terceiros do Minecraft Java. O registro de um aplicativo por si só não garante esse acesso.
 3. Abra o navegador pelo launcher, cole o código temporário e autorize com a conta que tem o Minecraft Java. Volte ao launcher e aguarde a confirmação do perfil.
 
-Em **Configurar login Microsoft** você pode trocar o ID para os próximos logins. Se você mantém o repositório, pode pré-configurar o identificador público dos APKs do Actions com a variável `MOTO_OAUTH_CLIENT_ID`. Nenhum segredo do aplicativo é necessário no APK.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:70619503cb98fd8427bfd0fc4bb7657a8f0c156e0957c456a984e5685d378f3a -->
+
+Em **Contas → Adicionar conta → Configurar login Microsoft** você pode corrigir o ID para os próximos logins. Um erro HTTP 400 ao solicitar o código acontece antes de a conta ser autenticada: confira o ID, o suporte a contas pessoais e o fluxo de cliente público. O launcher mostra os códigos de erro enviados pela Microsoft quando disponíveis.
+
+<!-- /coderabbit-ai-generated:v1 --> Se você mantém o repositório, pode pré-configurar o identificador público dos APKs do Actions com a variável `MOTO_OAUTH_CLIENT_ID`. Nenhum segredo do aplicativo é necessário no APK.
 
 <!-- /coderabbit-ai-generated:v1 -->
 

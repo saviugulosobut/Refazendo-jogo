@@ -129,7 +129,7 @@ index b4dbdb4..98e38eb 100644
 +        applicationId = "io.github.saviugulosobut.blocoleve"
          minSdk = 26
 diff --git a/ZalithLauncher/gradle.properties b/ZalithLauncher/gradle.properties
-index 316fd21..2fb3a8e 100644
+index 316fd21..7a8ea79 100644
 --- a/ZalithLauncher/gradle.properties
 +++ b/ZalithLauncher/gradle.properties
 @@ -1,6 +1,6 @@
@@ -155,8 +155,8 @@ index 316fd21..2fb3a8e 100644
 -# 本地调试指向私有协议库的本地克隆
 -#legal_docs_local_dir=../legal-docs
 \ No newline at end of file
-+launcher_version_code=200054
-+launcher_version_name=2.9.2-bloco.3
++launcher_version_code=200055
++launcher_version_name=2.9.2-bloco.4
 diff --git a/ZalithLauncher/src/main/assets/game/options.txt b/ZalithLauncher/src/main/assets/game/options.txt
 index 7c7b10f..093c93b 100644
 --- a/ZalithLauncher/src/main/assets/game/options.txt
@@ -226,16 +226,35 @@ index 2ecb408..9a76a4f 100644
          this.accessToken = newAcc.accessToken
 +        this.expiresAt = newAcc.expiresAt
          this.clientToken = newAcc.clientToken
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt
+index ddc0901..386a926 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt
+@@ -82,3 +82,7 @@ fun loginErrorText(error: LoginError): AndroidStringText = when (error) {
+ private fun apiErrorText(error: LoginError.Api): AndroidStringText = buildAppendedText {
+-    append(failureReasonText(error.reason))
++    if (error.stage == LoginStage.MICROSOFT_DEVICE_CODE && error.httpStatus == 400) {
++        append(R.string.bloco_device_code_rejected)
++    } else {
++        append(failureReasonText(error.reason))
++    }
+     append("\n\n")
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
-index 75db667..4b1333e 100644
+index 75db667..e8bae40 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
-@@ -48,3 +48,3 @@ import com.movtery.zalithlauncher.utils.network.safeBodyAsText
+@@ -48,5 +48,6 @@ import com.movtery.zalithlauncher.utils.network.safeBodyAsText
  import com.movtery.zalithlauncher.utils.network.submitForm
 -import com.movtery.zalithlauncher.utils.string.toUuidStr
 +import com.movtery.zalithlauncher.setting.MiscSettings
  import io.ktor.client.plugins.*
-@@ -72,2 +72,10 @@ private val SCOPES = listOf("XboxLive.signin", "offline_access", "openid", "prof
+ import io.ktor.client.request.*
++import io.ktor.client.statement.bodyAsText
+ import io.ktor.http.*
+@@ -70,4 +71,12 @@ private const val TAG = "MicrosoftAuth"
+ 
+-private val SCOPES = listOf("XboxLive.signin", "offline_access", "openid", "profile", "email")
++private const val XBOX_SCOPES = "XboxLive.signin offline_access"
  private const val TENANT = "/consumers"
 +private val clientIdPattern = Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 +
@@ -246,50 +265,76 @@ index 75db667..4b1333e 100644
 +    validMicrosoftClientId(MiscSettings.microsoftClientId.getValue())
 +        ?: validMicrosoftClientId(BuildKeys.OAUTH_CLIENT_ID)
  
-@@ -89,3 +97,3 @@ const val MINECRAFT_SERVICES_URL = "https://api.minecraftservices.com"
+@@ -89,16 +98,23 @@ const val MINECRAFT_SERVICES_URL = "https://api.minecraftservices.com"
   */
 -suspend fun fetchDeviceCodeResponse(context: CoroutineContext): DeviceCodeResponse = coroutineScope {
+-    try {
+-        withRetry {
+-            submitForm(
 +suspend fun fetchDeviceCodeResponse(clientId: String, context: CoroutineContext): DeviceCodeResponse = coroutineScope {
-     try {
-@@ -95,3 +103,3 @@ suspend fun fetchDeviceCodeResponse(context: CoroutineContext): DeviceCodeRespon
-                 parameters = Parameters.build {
++    withRetry {
++        withContext(context) {
++            val response = GLOBAL_CLIENT.submitFormRequest(
+                 url = "$MICROSOFT_AUTH_URL$TENANT/oauth2/v2.0/devicecode",
+-                parameters = Parameters.build {
 -                    append("client_id", BuildKeys.OAUTH_CLIENT_ID)
+-                    append("scope", SCOPES.joinToString(" "))
+-                },
+-                context = context
+-            )
++                formParameters = Parameters.build {
 +                    append("client_id", clientId)
-                     append("scope", SCOPES.joinToString(" "))
-@@ -112,2 +120,3 @@ suspend fun getTokenResponse(
++                    append("scope", XBOX_SCOPES)
++                }
++            ) { expectSuccess = false }
++            val body = response.bodyAsText()
++            when (response.status.value) {
++                in 200..299 -> GLOBAL_JSON.decodeFromString<DeviceCodeResponse>(body)
++                in 500..599 -> throw ServerResponseException(response, "Microsoft service unavailable")
++                else -> throw AccountLoginException(LoginError.Api(
++                    stage = LoginStage.MICROSOFT_DEVICE_CODE,
++                    httpStatus = response.status.value,
++                    response = parseLoginApiError(body)
++                ))
++            }
+         }
+-    } catch (e: ResponseException) {
+-        throw e.toAccountLoginException(LoginStage.MICROSOFT_DEVICE_CODE)
+     }
+@@ -112,2 +128,3 @@ suspend fun getTokenResponse(
      codeResponse: DeviceCodeResponse,
 +    clientId: String,
      context: CoroutineContext,
-@@ -140,4 +149,3 @@ suspend fun getTokenResponse(
+@@ -140,4 +157,3 @@ suspend fun getTokenResponse(
                          append("device_code", codeResponse.deviceCode)
 -                        append("client_id", BuildKeys.OAUTH_CLIENT_ID)
 -                        append("tenant", TENANT)
 +                        append("client_id", clientId)
                      }
-@@ -155,3 +163,3 @@ suspend fun getTokenResponse(
+@@ -155,3 +171,3 @@ suspend fun getTokenResponse(
                  "slow_down" -> {
 -                    pollingInterval += 1000L
 +                    pollingInterval += 5000L
                      Logger.debug(TAG, "Slowing down polling to ${pollingInterval}ms")
-@@ -234,2 +242,3 @@ suspend fun microsoftAuthAsync(
+@@ -234,2 +250,3 @@ suspend fun microsoftAuthAsync(
      accessToken: String = "NULL",
 +    clientId: String?,
      statusUpdate: (AsyncStatus) -> Unit,
-@@ -237,3 +246,3 @@ suspend fun microsoftAuthAsync(
+@@ -237,3 +254,3 @@ suspend fun microsoftAuthAsync(
      val (finalAccessToken, newRefreshToken) = when (authType) {
 -        AuthType.Refresh -> refreshAccessToken(refreshToken, statusUpdate)
 +        AuthType.Refresh -> refreshAccessToken(refreshToken, clientId, statusUpdate)
          else -> Pair(accessToken, refreshToken)
-@@ -250,3 +259,3 @@ suspend fun microsoftAuthAsync(
+@@ -250,3 +267,3 @@ suspend fun microsoftAuthAsync(
  
 -    return@coroutineScope createAccount(authResponse, newRefreshToken, xblToken.second, statusUpdate)
 +    return@coroutineScope createAccount(authResponse, newRefreshToken, xblToken.second, clientId, statusUpdate)
  }
-@@ -276,2 +285,3 @@ private suspend fun refreshAccessToken(
+@@ -276,2 +293,3 @@ private suspend fun refreshAccessToken(
      refreshToken: String,
 +    clientId: String?,
      update: (AsyncStatus) -> Unit
-@@ -280,2 +290,8 @@ private suspend fun refreshAccessToken(
+@@ -280,2 +298,8 @@ private suspend fun refreshAccessToken(
  
 +    // Older accounts did not store their app registration and used the legacy Live endpoint.
 +    val appId = clientId ?: validMicrosoftClientId(BuildKeys.OAUTH_CLIENT_ID)
@@ -298,20 +343,20 @@ index 75db667..4b1333e 100644
 +        else "$LIVE_AUTH_URL/oauth20_token.srf"
 +
      return withRetry {
-@@ -283,5 +299,6 @@ private suspend fun refreshAccessToken(
+@@ -283,5 +307,6 @@ private suspend fun refreshAccessToken(
              val response = submitForm<JsonObject>(
 -                url = "$LIVE_AUTH_URL/oauth20_token.srf",
 +                url = url,
                  parameters = Parameters.build {
 -                    append("client_id", BuildKeys.OAUTH_CLIENT_ID)
 +                    append("client_id", appId)
-+                    if (clientId != null) append("scope", SCOPES.joinToString(" "))
++                    if (clientId != null) append("scope", XBOX_SCOPES)
                      append("refresh_token", refreshToken)
-@@ -429,2 +446,3 @@ private suspend fun createAccount(
+@@ -429,2 +454,3 @@ private suspend fun createAccount(
      uhs: String,
 +    clientId: String?,
      statusUpdate: (AsyncStatus) -> Unit
-@@ -447,3 +465,5 @@ private suspend fun createAccount(
+@@ -447,3 +473,5 @@ private suspend fun createAccount(
          this.accountType = AccountType.MICROSOFT.tag
 -        this.clientToken = BuildKeys.LAUNCHER_NAME.toUuidStr().replace("-", "")
 +        // The existing clientToken field belongs to each account type. For Microsoft,
@@ -337,6 +382,114 @@ index c51ef4c..ebdca43 100644
 +    fun availableCatalog(): Platform = if (isConfigured) this else MODRINTH
  }
 \ No newline at end of file
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
+new file mode 100644
+index 0000000..517bd87
+--- /dev/null
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
+@@ -0,0 +1,77 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2025-2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++package com.movtery.zalithlauncher.game.launch
++
++import com.movtery.zalithlauncher.game.version.installed.GraphicsApi
++import java.io.File
++
++internal const val GRAPHICS_BACKEND_OPTION = "preferredGraphicsBackend"
++
++internal fun graphicsBackendOverride(api: GraphicsApi, saved: String?): String? = when (api) {
++    GraphicsApi.OPENGL, GraphicsApi.VULKAN -> api.option
++    GraphicsApi.DEFAULT, GraphicsApi.DEFAULT_OPENGL -> api.option.takeIf { saved == null }
++}
++
++internal fun mayUseVulkan(api: GraphicsApi, saved: String?): Boolean =
++    (graphicsBackendOverride(api, saved) ?: saved)?.trim() != GraphicsApi.OPENGL.option
++
++internal fun savedGraphicsBackend(gameDir: File): String? {
++    val options = File(gameDir, "options.txt")
++    if (!options.isFile) return null
++    return options.useLines { lines ->
++        lines.filter { it.startsWith("$GRAPHICS_BACKEND_OPTION:") }
++            .lastOrNull()?.substringAfter(':')
++    }
++}
++
++internal const val BLOCO_LIGHT_RESOLUTION = 45
++
++private val lightOptions26 = linkedMapOf(
++    "renderDistance" to "3",
++    "simulationDistance" to "5",
++    "particles" to "2",
++    "maxFps" to "30",
++    "renderClouds" to "\"false\"",
++    "entityShadows" to "false",
++    "entityDistanceScaling" to "0.5",
++    "biomeBlendRadius" to "0",
++    "mipmapLevels" to "0",
++    "enableVsync" to "false"
++)
++
++/** Updates only graphical options. Keeps a backup before the first change. */
++internal fun applyBloco26Profile(gameDir: File) {
++    if (!gameDir.isDirectory && !gameDir.mkdirs()) error("Cannot create game directory")
++    val options = File(gameDir, "options.txt")
++    val previous = if (options.exists()) options.readLines() else listOf("version:5136")
++    if (options.exists()) {
++        val backup = File(gameDir, "options.txt.bloco26.bak")
++        if (!backup.exists()) options.copyTo(backup)
++    }
++
++    val unchanged = previous.filter { it.substringBefore(':') !in lightOptions26 }
++    val after = unchanged + lightOptions26.map { (key, value) -> "$key:$value" }
++    val temp = File.createTempFile("bloco26-options-", ".tmp", gameDir)
++    try {
++        temp.writeText(after.joinToString("\n", postfix = "\n"))
++        check(temp.renameTo(options)) { "Cannot replace options.txt" }
++    } finally {
++        temp.delete()
++    }
++}
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLaunchFlow.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLaunchFlow.kt
+index 27af275..aafe181 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLaunchFlow.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLaunchFlow.kt
+@@ -45,2 +45,3 @@ import com.movtery.zalithlauncher.game.version.download.DownloadMode
+ import com.movtery.zalithlauncher.game.version.download.MinecraftDownloader
++import com.movtery.zalithlauncher.game.version.installed.GraphicsApi
+ import com.movtery.zalithlauncher.game.version.installed.Version
+@@ -357,4 +358,8 @@ class GameLaunchFlow(scope: CoroutineScope) {
+ 
+-        // 设备完全支持 Vulkan 时，游戏走 Vulkan 后端渲染，跳过渲染器的版本支持检查
+-        if (version.hasVulkanBackend()) {
++        // This override is transported only to this launch, never saved in the version config.
++        version.launchGraphicsApiOverride = null
++        val graphicsApi = version.getGraphicsApi()
++        if ((minecraftVersion == "26.4" || version.hasVulkanBackend()) &&
++            mayUseVulkan(graphicsApi, savedGraphicsBackend(version.getGameDir()))
++        ) {
+             val request = VulkanCheckRequest(
+@@ -364,2 +369,5 @@ class GameLaunchFlow(scope: CoroutineScope) {
+             if (ensureVulkanSupported(minecraftVersion, request)) return
++            if (graphicsApi != GraphicsApi.VULKAN && minecraftVersion == "26.4") {
++                version.launchGraphicsApiOverride = GraphicsApi.OPENGL
++            }
+         }
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
 index a53848d..019dbb5 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/GameLauncher.kt
@@ -407,6 +560,61 @@ index 78f6a4b..18ccf13 100644
 +        args.clear()
 +        args.addAll(prepared)
      }
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/handler/GameHandler.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/handler/GameHandler.kt
+index a2daf17..2930b29 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/handler/GameHandler.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/handler/GameHandler.kt
+@@ -36,2 +36,4 @@ import com.movtery.zalithlauncher.game.launch.GameLauncher
+ import com.movtery.zalithlauncher.game.launch.LaunchConfig
++import com.movtery.zalithlauncher.game.launch.GRAPHICS_BACKEND_OPTION
++import com.movtery.zalithlauncher.game.launch.graphicsBackendOverride
+ import com.movtery.zalithlauncher.game.launch.MCOptions
+@@ -40,3 +42,2 @@ import com.movtery.zalithlauncher.game.sdl.SdlBridge
+ import com.movtery.zalithlauncher.game.sdl.handleGamepadKeyEvent
+-import com.movtery.zalithlauncher.game.version.installed.GraphicsApi
+ import com.movtery.zalithlauncher.game.version.installed.utils.isLowerVer
+@@ -118,11 +119,4 @@ class GameHandler(
+ 
+-            val graphicsApi = version.getGraphicsApi()
+-            val graphicsOption = "preferredGraphicsBackend"
+-            when (graphicsApi) {
+-                GraphicsApi.DEFAULT, GraphicsApi.DEFAULT_OPENGL -> {
+-                    if (!containsKey(graphicsOption)) {
+-                        set(graphicsOption, graphicsApi.option)
+-                    }
+-                }
+-                else -> set(graphicsOption, graphicsApi.option)
++            graphicsBackendOverride(version.getGraphicsApi(), get(GRAPHICS_BACKEND_OPTION))?.let {
++                set(GRAPHICS_BACKEND_OPTION, it)
+             }
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/version/installed/Version.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/version/installed/Version.kt
+index f166d30..3afd457 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/version/installed/Version.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/version/installed/Version.kt
+@@ -37,2 +37,3 @@ import com.movtery.zalithlauncher.setting.ControlSettings
+ import com.movtery.zalithlauncher.setting.GameSettings
++import com.movtery.zalithlauncher.game.renderer.renderers.MobileGluesRenderer
+ import com.movtery.zalithlauncher.setting.RendererSettings
+@@ -93,2 +94,3 @@ class Version(
+     var fpeEmulatorModDetected: Boolean = false,
++    var launchGraphicsApiOverride: GraphicsApi? = null,
+ ): Parcelable {
+@@ -225,3 +227,8 @@ class Version(
+ 
+-    fun getRenderer(): String = versionConfig.renderer.getValueOrDefault(RendererSettings.renderer.getValue())
++    fun getRenderer(): String =
++        versionConfig.renderer.getValueOrDefault(RendererSettings.renderer.getValue()).ifEmpty {
++            if (versionInfo?.minecraftVersion == "26.4") {
++                MobileGluesRenderer.getUniqueIdentifier()
++            } else ""
++        }
+ 
+@@ -235,3 +242,4 @@ class Version(
+ 
+-    fun getGraphicsApi(): GraphicsApi = versionConfig.graphicsApi ?: RendererSettings.graphicsApi.getValue()
++    fun getGraphicsApi(): GraphicsApi =
++        launchGraphicsApiOverride ?: versionConfig.graphicsApi ?: RendererSettings.graphicsApi.getValue()
+ 
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt
 index b5771a7..d597a3c 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/setting/MiscSettings.kt
@@ -451,7 +659,7 @@ index 5e2c0b9..f79af47 100644
 +    val requestMaxRefreshRate = boolSetting("requestMaxRefreshRate", false)
  
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
-index 8aeecbc..f76fc71 100644
+index 8aeecbc..140fcc1 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
 @@ -66,4 +66,7 @@ import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
@@ -466,7 +674,17 @@ index 8aeecbc..f76fc71 100644
  import com.movtery.zalithlauncher.ui.screens.content.elements.LoginMenuOperation
 +import com.movtery.zalithlauncher.ui.screens.content.elements.MicrosoftClientIdDialog
  import com.movtery.zalithlauncher.ui.screens.content.elements.MicrosoftLoginMethodDialog
-@@ -376,4 +380,26 @@ private fun MicrosoftLoginOperation(
+@@ -343,2 +347,9 @@ private fun LoginMenuOperation(
+                 },
++                onConfigureMicrosoft = {
++                    if (!isMicrosoftLogging()) {
++                        actions.onIntent(AccountManageIntent.UpdateMicrosoftLoginOp(
++                            MicrosoftLoginOperation.EditClientFromMenu
++                        ))
++                    }
++                },
+                 onLocalLogin = {
+@@ -376,4 +387,31 @@ private fun MicrosoftLoginOperation(
  ) {
 +    fun update(next: MicrosoftLoginOperation) {
 +        actions.onIntent(AccountManageIntent.UpdateMicrosoftLoginOp(next))
@@ -474,7 +692,8 @@ index 8aeecbc..f76fc71 100644
 +
 +    val clientId = validMicrosoftClientId(MiscSettings.microsoftClientId.state) ?: configuredMicrosoftClientId()
 +    if (operation != MicrosoftLoginOperation.None &&
-+        (operation == MicrosoftLoginOperation.ConfigureClient || clientId == null)
++        (operation == MicrosoftLoginOperation.ConfigureClient ||
++            operation == MicrosoftLoginOperation.EditClientFromMenu || clientId == null)
 +    ) {
 +        MicrosoftClientIdDialog(
 +            clientId = clientId,
@@ -483,8 +702,11 @@ index 8aeecbc..f76fc71 100644
 +                    MicrosoftLoginOperation.SelectBrowser else MicrosoftLoginOperation.None)
 +            },
 +            onSaved = {
-+                update(if (operation == MicrosoftLoginOperation.ConfigureClient)
-+                    MicrosoftLoginOperation.SelectBrowser else operation)
++                update(when (operation) {
++                    MicrosoftLoginOperation.ConfigureClient -> MicrosoftLoginOperation.SelectBrowser
++                    MicrosoftLoginOperation.EditClientFromMenu -> MicrosoftLoginOperation.None
++                    else -> operation
++                })
 +            }
 +        )
 +        return
@@ -492,9 +714,10 @@ index 8aeecbc..f76fc71 100644
 +
      when (operation) {
 -        is MicrosoftLoginOperation.None -> {}
-+        is MicrosoftLoginOperation.None, is MicrosoftLoginOperation.ConfigureClient -> {}
++        is MicrosoftLoginOperation.None, is MicrosoftLoginOperation.ConfigureClient,
++        is MicrosoftLoginOperation.EditClientFromMenu -> {}
          is MicrosoftLoginOperation.Tip -> {
-@@ -399,2 +425,3 @@ private fun MicrosoftLoginOperation(
+@@ -399,2 +437,3 @@ private fun MicrosoftLoginOperation(
              MicrosoftLoginMethodDialog(
 +                onConfigureClient = { update(MicrosoftLoginOperation.ConfigureClient) },
                  onDismissRequest = {
@@ -687,7 +910,7 @@ index 5929100..428bf5a 100644
 +        initialFilter = initialFilter,
          onPlatformChange = {
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
-index 2e6a1e2..cc188eb 100644
+index 2e6a1e2..e968eb3 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
 @@ -113,2 +113,5 @@ import com.movtery.petlib.ArmModel
@@ -696,11 +919,27 @@ index 2e6a1e2..cc188eb 100644
 +import com.movtery.zalithlauncher.setting.MiscSettings
 +import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
  import com.movtery.zalithlauncher.BuildKeys
-@@ -186,2 +189,3 @@ sealed interface MicrosoftLoginOperation {
+@@ -186,2 +189,4 @@ sealed interface MicrosoftLoginOperation {
      data object None : MicrosoftLoginOperation
 +    data object ConfigureClient : MicrosoftLoginOperation
++    data object EditClientFromMenu : MicrosoftLoginOperation
  
-@@ -696,2 +700,38 @@ fun MicrosoftLoginTipDialog(
+@@ -443,2 +448,3 @@ fun LoginMenuDialog(
+     onMicrosoftLogin: () -> Unit,
++    onConfigureMicrosoft: () -> Unit,
+     onLocalLogin: () -> Unit,
+@@ -496,2 +502,10 @@ fun LoginMenuDialog(
+                             )
++                            LoginItem(
++                                modifier = Modifier.fillMaxWidth(),
++                                title = stringResource(R.string.bloco_microsoft_app_title),
++                                onClick = {
++                                    onConfigureMicrosoft()
++                                    onDismissRequest()
++                                }
++                            )
+                             //离线登录
+@@ -696,2 +710,38 @@ fun MicrosoftLoginTipDialog(
  
 +@Composable
 +fun MicrosoftClientIdDialog(
@@ -739,13 +978,13 @@ index 2e6a1e2..cc188eb 100644
 +}
 +
  @Composable
-@@ -700,3 +740,4 @@ fun MicrosoftLoginMethodDialog(
+@@ -700,3 +750,4 @@ fun MicrosoftLoginMethodDialog(
      onSystemBrowser: () -> Unit,
 -    onInternalBrowser: () -> Unit
 +    onInternalBrowser: () -> Unit,
 +    onConfigureClient: () -> Unit
  ) {
-@@ -754,2 +795,9 @@ fun MicrosoftLoginMethodDialog(
+@@ -754,2 +805,9 @@ fun MicrosoftLoginMethodDialog(
                          }
 +                        PositionFilledTonalButton(
 +                            modifier = Modifier.fillMaxWidth(),
@@ -787,6 +1026,104 @@ index bdc5e9b..4716a2f 100644
                      MicrosoftLoginMethodDialog(
 +                        onConfigureClient = { editClientId = true },
                          onDismissRequest = {
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt
+index d5b28db..f7de0f9 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt
+@@ -26,2 +26,3 @@ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.rememberScrollState
++import androidx.compose.material3.Button
+ import androidx.compose.material3.Icon
+@@ -36,2 +37,3 @@ import androidx.compose.runtime.produceState
+ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
+ import androidx.compose.runtime.setValue
+@@ -46,2 +48,4 @@ import com.movtery.zalithlauncher.R
+ import com.movtery.zalithlauncher.game.control.ControlManager
++import com.movtery.zalithlauncher.game.launch.BLOCO_LIGHT_RESOLUTION
++import com.movtery.zalithlauncher.game.launch.applyBloco26Profile
+ import com.movtery.zalithlauncher.game.multirt.RuntimesManager
+@@ -54,2 +58,3 @@ import com.movtery.zalithlauncher.game.renderer.config.RendererConfigChanges
+ import com.movtery.zalithlauncher.game.renderer.loadRenderer
++import com.movtery.zalithlauncher.game.renderer.renderers.MobileGluesRenderer
+ import com.movtery.zalithlauncher.game.support.touch_controller.VibrationHandler
+@@ -61,2 +66,3 @@ import com.movtery.zalithlauncher.setting.GameSettings
+ import com.movtery.zalithlauncher.setting.RendererSettings
++import com.movtery.zalithlauncher.setting.enums.ResolutionRule
+ import com.movtery.zalithlauncher.setting.unit.floatRange
+@@ -68,2 +74,3 @@ import com.movtery.zalithlauncher.ui.components.AnimatedColumn
+ import com.movtery.zalithlauncher.ui.components.IDItem
++import com.movtery.zalithlauncher.ui.components.SimpleAlertDialog
+ import com.movtery.zalithlauncher.ui.components.animated
+@@ -97,2 +104,3 @@ import com.movtery.zalithlauncher.utils.string.isNotEmptyOrBlank
+ import com.movtery.zalithlauncher.viewmodel.ErrorViewModel
++import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.CoroutineScope
+@@ -149,2 +157,19 @@ fun VersionConfigScreen(
+         ) {
++            if (version.getVersionInfo()?.minecraftVersion == "26.4") {
++                AnimatedItem { ctx ->
++                    Bloco26ProfileButton(
++                        modifier = Modifier.animated(ctx),
++                        enabled = stateful.isolationType == config.isolationType,
++                        version = version,
++                        onApplied = {
++                            stateful.graphicsApi = GraphicsApi.OPENGL
++                            stateful.renderer = MobileGluesRenderer.getUniqueIdentifier()
++                            RendererSettings.resolutionRatio.save(BLOCO_LIGHT_RESOLUTION)
++                            RendererSettings.resolutionRule.save(ResolutionRule.PERCENTAGE)
++                            showToast(androidText(R.string.bloco_26_applied))
++                        },
++                        submitError = submitError
++                    )
++                }
++            }
+             AnimatedItem { ctx ->
+@@ -191,2 +216,44 @@ fun VersionConfigScreen(
+ 
++@Composable
++private fun Bloco26ProfileButton(
++    modifier: Modifier,
++    enabled: Boolean,
++    version: Version,
++    onApplied: () -> Unit,
++    submitError: (ErrorViewModel.ThrowableMessage) -> Unit
++) {
++    var confirm by remember { mutableStateOf(false) }
++    var applying by remember { mutableStateOf(false) }
++    val scope = rememberCoroutineScope()
++    Button(onClick = { confirm = true }, enabled = enabled && !applying, modifier = modifier) {
++        Text(stringResource(R.string.bloco_26_button))
++    }
++    if (confirm) {
++        SimpleAlertDialog(
++            title = stringResource(R.string.bloco_26_button),
++            text = stringResource(R.string.bloco_26_details),
++            onDismiss = { confirm = false },
++            onConfirm = {
++                confirm = false
++                applying = true
++                scope.launch {
++                    try {
++                        withContext(Dispatchers.IO) { applyBloco26Profile(version.getGameDir()) }
++                        onApplied()
++                    } catch (e: CancellationException) {
++                        throw e
++                    } catch (e: Exception) {
++                        submitError(ErrorViewModel.ThrowableMessage(
++                            title = androidText(R.string.bloco_26_failed),
++                            message = androidText(e.getMessageOrToString())
++                        ))
++                    } finally {
++                        applying = false
++                    }
++                }
++            }
++        )
++    }
++}
++
+ @Composable
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
 index 713edfc..57b258a 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt
@@ -998,10 +1335,10 @@ index 6825433..09e438e 100644
 +    return bloco_prepare_jvm_args(env, args, initial_heap, max_heap, openal, freetype, processors);
  }
 diff --git a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-index e421fdc..df5a739 100644
+index e421fdc..92aa1a8 100644
 --- a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
 +++ b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-@@ -1551,2 +1551,9 @@
+@@ -1551,2 +1551,14 @@
      <string name="generic_retry">Tentar novamente</string>
 +    <string name="fork_unofficial">Modificação não oficial</string>
 +    <string name="bloco_catalog_empty">Nenhum resultado. Confira o nome ou limpe os filtros de versão do Minecraft e carregador de mods.</string>
@@ -1010,12 +1347,17 @@ index e421fdc..df5a739 100644
 +    <string name="bloco_microsoft_app_label">ID do aplicativo (cliente)</string>
 +    <string name="bloco_microsoft_app_summary">Informe o ID público de um aplicativo registrado para contas Microsoft pessoais e autorizado a entrar no Minecraft Java. Digite sua senha somente no site da Microsoft.</string>
 +    <string name="bloco_microsoft_app_invalid">Informe o ID completo do aplicativo (36 caracteres, incluindo os hífens).</string>
++    <string name="bloco_26_button">Aplicar modo leve para 26.4</string>
++    <string name="bloco_26_details">Usa OpenGL com MobileGlues, resolução global de 45%, limite de 30 FPS e distância de 3 chunks. Se versões compartilham a pasta do jogo, compartilham também as opções. A primeira aplicação guarda uma cópia de options.txt. Volte ao menu antes de jogar para salvar a configuração da versão.</string>
++    <string name="bloco_26_applied">Modo leve aplicado. Volte ao menu e inicie a 26.4.</string>
++    <string name="bloco_26_failed">Não foi possível aplicar o modo leve</string>
++    <string name="bloco_device_code_rejected">A Microsoft recusou a solicitação antes de gerar o código. Em Adicionar Conta → Configurar login Microsoft, confira se o ID pertence a um aplicativo para contas pessoais com fluxo de cliente público habilitado. O acesso ao Minecraft Java também precisa ser autorizado.</string>
  </resources>
 diff --git a/ZalithLauncher/src/main/res/values/strings.xml b/ZalithLauncher/src/main/res/values/strings.xml
-index f6bd7f7..0c29bd6 100644
+index f6bd7f7..63a4a04 100644
 --- a/ZalithLauncher/src/main/res/values/strings.xml
 +++ b/ZalithLauncher/src/main/res/values/strings.xml
-@@ -3248,2 +3248,9 @@
+@@ -3248,2 +3248,14 @@
      <string name="note_weaver_damping">Damping</string>
 +    <string name="fork_unofficial">Unofficial modification</string>
 +    <string name="bloco_catalog_empty">No results. Check the name or try clearing the Minecraft version or loader filters.</string>
@@ -1024,4 +1366,9 @@ index f6bd7f7..0c29bd6 100644
 +    <string name="bloco_microsoft_app_label">Application (client) ID</string>
 +    <string name="bloco_microsoft_app_summary">Enter the public ID of an application registered for personal Microsoft accounts and authorized to sign in to Minecraft Java. You will enter your password only on the Microsoft website.</string>
 +    <string name="bloco_microsoft_app_invalid">Enter the full application ID (36 characters, including hyphens).</string>
++    <string name="bloco_26_button">Apply light mode for 26.4</string>
++    <string name="bloco_26_details">Uses OpenGL with MobileGlues, 45% global resolution, a 30 FPS cap and 3 chunks of render distance. Versions sharing a game folder also share these options. The first application keeps a backup of options.txt. Return to the main screen before playing to save the instance settings.</string>
++    <string name="bloco_26_applied">Light mode applied. Return to the main menu and launch 26.4.</string>
++    <string name="bloco_26_failed">Could not apply light mode</string>
++    <string name="bloco_device_code_rejected">Microsoft rejected the request before issuing a device code. Under Add Account → Configure Microsoft sign-in, check that the ID is for an app that supports personal accounts and has public client flows enabled. The application also needs permission to sign in to Minecraft Java.</string>
  </resources>
