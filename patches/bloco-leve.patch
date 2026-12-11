@@ -180,7 +180,7 @@ index 7c7b10f..093c93b 100644
 +renderClouds:false
  snooperEnabled:true
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
-index 2ecb408..2559c63 100644
+index 2ecb408..9a76a4f 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
 @@ -33,2 +33,3 @@ import com.movtery.zalithlauncher.game.account.microsoft.AsyncStatus
@@ -191,36 +191,38 @@ index 2ecb408..2559c63 100644
  import com.movtery.zalithlauncher.game.account.microsoft.microsoftAuthAsync
 +import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
  import com.movtery.zalithlauncher.path.DOWNLOAD_OKHTTP_CLIENT
-@@ -109,3 +111,5 @@ fun microsoftLogin(
+@@ -109,3 +111,7 @@ fun microsoftLogin(
              task.updateMessage(androidText(R.string.account_microsoft_fetch_device_code))
 -            val deviceCode = fetchDeviceCodeResponse(coroutineContext)
 +            val clientId = configuredMicrosoftClientId()
-+                ?: throw AccountLoginException(LoginError.Local(context.getString(R.string.bloco_microsoft_app_summary)))
++                ?: throw AccountLoginException(
++                    LoginError.Local(message = context.getString(R.string.bloco_microsoft_app_summary))
++                )
 +            val deviceCode = fetchDeviceCodeResponse(clientId, coroutineContext)
              Logger.debug(TAG, "Device code received, verification url: ${deviceCode.verificationUrl}, expires in ${deviceCode.expiresIn}s")
-@@ -125,3 +129,3 @@ fun microsoftLogin(
+@@ -125,3 +131,3 @@ fun microsoftLogin(
              task.updateMessage(androidText(R.string.account_microsoft_get_token, deviceCode.userCode))
 -            val tokenResponse = getTokenResponse(deviceCode, coroutineContext) { time ->
 +            val tokenResponse = getTokenResponse(deviceCode, clientId, coroutineContext) { time ->
                  if (useSystemBrowser) {
-@@ -150,2 +154,3 @@ fun microsoftLogin(
+@@ -150,2 +156,3 @@ fun microsoftLogin(
                  tokenResponse.accessToken,
 +                clientId = clientId,
                  updateProgress = task::updateProgress,
-@@ -183,2 +188,3 @@ private suspend fun microsoftAuth(
+@@ -183,2 +190,3 @@ private suspend fun microsoftAuth(
      accessToken: String = "NULL",
 +    clientId: String?,
      updateProgress: (Float) -> Unit,
-@@ -186,3 +192,3 @@ private suspend fun microsoftAuth(
+@@ -186,3 +194,3 @@ private suspend fun microsoftAuth(
  ): Account {
 -    return microsoftAuthAsync(authType, refreshToken, accessToken) { asyncStatus ->
 +    return microsoftAuthAsync(authType, refreshToken, accessToken, clientId) { asyncStatus ->
          when (asyncStatus) {
-@@ -244,2 +250,3 @@ suspend fun Account.refreshMicrosoft(task: Task) {
+@@ -244,2 +252,3 @@ suspend fun Account.refreshMicrosoft(task: Task) {
          accessToken,
 +        clientId = validMicrosoftClientId(clientToken),
          updateProgress = task::updateProgress,
-@@ -249,2 +256,3 @@ suspend fun Account.refreshMicrosoft(task: Task) {
+@@ -249,2 +258,3 @@ suspend fun Account.refreshMicrosoft(task: Task) {
          this.accessToken = newAcc.accessToken
 +        this.expiresAt = newAcc.expiresAt
          this.clientToken = newAcc.clientToken
