@@ -240,7 +240,7 @@ index ddc0901..386a926 100644
 +    }
      append("\n\n")
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
-index 75db667..e8bae40 100644
+index 75db667..61e9be5 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftAuthenticator.kt
 @@ -48,5 +48,6 @@ import com.movtery.zalithlauncher.utils.network.safeBodyAsText
@@ -311,30 +311,39 @@ index 75db667..e8bae40 100644
 -                        append("tenant", TENANT)
 +                        append("client_id", clientId)
                      }
-@@ -155,3 +171,3 @@ suspend fun getTokenResponse(
+@@ -150,4 +166,2 @@ suspend fun getTokenResponse(
+             val response = GLOBAL_JSON.decodeFromString<JsonObject>(responseBody)
+-            consecutiveFailures = 0
+-
+             when (val error = response["error"].text()) {
+@@ -155,3 +169,3 @@ suspend fun getTokenResponse(
                  "slow_down" -> {
 -                    pollingInterval += 1000L
 +                    pollingInterval += 5000L
                      Logger.debug(TAG, "Slowing down polling to ${pollingInterval}ms")
-@@ -234,2 +250,3 @@ suspend fun microsoftAuthAsync(
+@@ -184,2 +198,3 @@ suspend fun getTokenResponse(
+             }
++            consecutiveFailures = 0
+         } catch (e: AccountLoginException) {
+@@ -234,2 +249,3 @@ suspend fun microsoftAuthAsync(
      accessToken: String = "NULL",
 +    clientId: String?,
      statusUpdate: (AsyncStatus) -> Unit,
-@@ -237,3 +254,3 @@ suspend fun microsoftAuthAsync(
+@@ -237,3 +253,3 @@ suspend fun microsoftAuthAsync(
      val (finalAccessToken, newRefreshToken) = when (authType) {
 -        AuthType.Refresh -> refreshAccessToken(refreshToken, statusUpdate)
 +        AuthType.Refresh -> refreshAccessToken(refreshToken, clientId, statusUpdate)
          else -> Pair(accessToken, refreshToken)
-@@ -250,3 +267,3 @@ suspend fun microsoftAuthAsync(
+@@ -250,3 +266,3 @@ suspend fun microsoftAuthAsync(
  
 -    return@coroutineScope createAccount(authResponse, newRefreshToken, xblToken.second, statusUpdate)
 +    return@coroutineScope createAccount(authResponse, newRefreshToken, xblToken.second, clientId, statusUpdate)
  }
-@@ -276,2 +293,3 @@ private suspend fun refreshAccessToken(
+@@ -276,2 +292,3 @@ private suspend fun refreshAccessToken(
      refreshToken: String,
 +    clientId: String?,
      update: (AsyncStatus) -> Unit
-@@ -280,2 +298,8 @@ private suspend fun refreshAccessToken(
+@@ -280,2 +297,8 @@ private suspend fun refreshAccessToken(
  
 +    // Older accounts did not store their app registration and used the legacy Live endpoint.
 +    val appId = clientId ?: validMicrosoftClientId(BuildKeys.OAUTH_CLIENT_ID)
@@ -343,7 +352,7 @@ index 75db667..e8bae40 100644
 +        else "$LIVE_AUTH_URL/oauth20_token.srf"
 +
      return withRetry {
-@@ -283,5 +307,6 @@ private suspend fun refreshAccessToken(
+@@ -283,5 +306,6 @@ private suspend fun refreshAccessToken(
              val response = submitForm<JsonObject>(
 -                url = "$LIVE_AUTH_URL/oauth20_token.srf",
 +                url = url,
@@ -352,11 +361,11 @@ index 75db667..e8bae40 100644
 +                    append("client_id", appId)
 +                    if (clientId != null) append("scope", XBOX_SCOPES)
                      append("refresh_token", refreshToken)
-@@ -429,2 +454,3 @@ private suspend fun createAccount(
+@@ -429,2 +453,3 @@ private suspend fun createAccount(
      uhs: String,
 +    clientId: String?,
      statusUpdate: (AsyncStatus) -> Unit
-@@ -447,3 +473,5 @@ private suspend fun createAccount(
+@@ -447,3 +472,5 @@ private suspend fun createAccount(
          this.accountType = AccountType.MICROSOFT.tag
 -        this.clientToken = BuildKeys.LAUNCHER_NAME.toUuidStr().replace("-", "")
 +        // The existing clientToken field belongs to each account type. For Microsoft,
@@ -382,12 +391,33 @@ index c51ef4c..ebdca43 100644
 +    fun availableCatalog(): Platform = if (isConfigured) this else MODRINTH
  }
 \ No newline at end of file
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/_PlatformSearch.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/_PlatformSearch.kt
+index d125f63..a478382 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/_PlatformSearch.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/_PlatformSearch.kt
+@@ -41,2 +41,4 @@ import kotlinx.coroutines.async
+ import kotlinx.coroutines.coroutineScope
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
+ import kotlinx.coroutines.selects.select
+@@ -81,2 +83,3 @@ suspend fun <E: AbstractPlatformSearcher, T> mirroredPlatformSearcher(
+         } catch (e: Exception) {
++            if (e is CancellationException) throw e
+             Log.w("PlatformSearcher", "Failed to perform the operation on source: {${searcher.source}}", e)
+@@ -186,2 +189,3 @@ suspend fun searchAddons(
+             } catch (e: Exception) {
++                if (e is CancellationException) throw e
+                 //当前关键词搜索失败，记录异常并继续尝试下一个
+@@ -193,2 +197,3 @@ suspend fun searchAddons(
+ 
++        currentCoroutineContext().ensureActive()
+         onSuccess(
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
 new file mode 100644
-index 0000000..517bd87
+index 0000000..56d7744
 --- /dev/null
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,104 @@
 +/*
 + * Zalith Launcher 2
 + * Copyright (C) 2025-2026 MovTery <movtery228@qq.com> and contributors
@@ -408,8 +438,10 @@ index 0000000..517bd87
 +
 +package com.movtery.zalithlauncher.game.launch
 +
++import com.google.gson.JsonParser
 +import com.movtery.zalithlauncher.game.version.installed.GraphicsApi
 +import java.io.File
++import java.util.zip.ZipFile
 +
 +internal const val GRAPHICS_BACKEND_OPTION = "preferredGraphicsBackend"
 +
@@ -432,31 +464,56 @@ index 0000000..517bd87
 +
 +internal const val BLOCO_LIGHT_RESOLUTION = 45
 +
-+private val lightOptions26 = linkedMapOf(
++private val lightOptions = linkedMapOf(
 +    "renderDistance" to "3",
++    "viewDistance" to "3", // Pre-1.7 uses an ordinal: 3 is tiny.
 +    "simulationDistance" to "5",
 +    "particles" to "2",
 +    "maxFps" to "30",
-+    "renderClouds" to "\"false\"",
++    "renderClouds" to "false",
++    "clouds" to "false",
 +    "entityShadows" to "false",
 +    "entityDistanceScaling" to "0.5",
 +    "biomeBlendRadius" to "0",
 +    "mipmapLevels" to "0",
++    // Minecraft 26.4 stores these separately from its legacy graphicsMode.
++    "ao" to "false",
++    "graphicsPreset" to "\"custom\"",
++    "cutoutLeaves" to "false",
++    "improvedFog" to "false",
++    "improvedTransparency" to "false",
++    "vignette" to "false",
++    "weatherRadius" to "5",
++    "textureFiltering" to "0",
++    "maxAnisotropyBit" to "1",
++    "menuBackgroundBlurriness" to "0",
++    "graphicsMode" to "0", // Used when Minecraft migrates older options files.
++    "fancyGraphics" to "false",
 +    "enableVsync" to "false"
 +)
 +
++/** Returns the client's own options data version, when the client supplies one. */
++internal fun clientDataVersion(clientJar: File): Int? = runCatching {
++    ZipFile(clientJar).use { zip ->
++        val entry = zip.getEntry("version.json") ?: return@use null
++        zip.getInputStream(entry).bufferedReader().use { reader ->
++            JsonParser.parseReader(reader).asJsonObject.get("world_version")?.asInt?.takeIf { it > 0 }
++        }
++    }
++}.getOrNull()
++
 +/** Updates only graphical options. Keeps a backup before the first change. */
-+internal fun applyBloco26Profile(gameDir: File) {
++internal fun applyBlocoLightProfile(gameDir: File, dataVersion: Int?) {
 +    if (!gameDir.isDirectory && !gameDir.mkdirs()) error("Cannot create game directory")
 +    val options = File(gameDir, "options.txt")
-+    val previous = if (options.exists()) options.readLines() else listOf("version:5136")
++    val previous = if (options.exists()) options.readLines() else listOfNotNull(dataVersion?.let { "version:$it" })
 +    if (options.exists()) {
 +        val backup = File(gameDir, "options.txt.bloco26.bak")
 +        if (!backup.exists()) options.copyTo(backup)
 +    }
 +
-+    val unchanged = previous.filter { it.substringBefore(':') !in lightOptions26 }
-+    val after = unchanged + lightOptions26.map { (key, value) -> "$key:$value" }
++    val unchanged = previous.filter { it.substringBefore(':') !in lightOptions }
++    val after = unchanged + lightOptions.map { (key, value) -> "$key:$value" }
 +    val temp = File.createTempFile("bloco26-options-", ".tmp", gameDir)
 +    try {
 +        temp.writeText(after.joinToString("\n", postfix = "\n"))
@@ -1031,7 +1088,7 @@ index bdc5e9b..4716a2f 100644
 +                        onConfigureClient = { editClientId = true },
                          onDismissRequest = {
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt
-index d5b28db..f7de0f9 100644
+index d5b28db..4721298 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/versions/VersionConfigScreen.kt
 @@ -26,2 +26,3 @@ import androidx.compose.foundation.layout.padding
@@ -1042,54 +1099,61 @@ index d5b28db..f7de0f9 100644
  import androidx.compose.runtime.remember
 +import androidx.compose.runtime.rememberCoroutineScope
  import androidx.compose.runtime.setValue
-@@ -46,2 +48,4 @@ import com.movtery.zalithlauncher.R
+@@ -46,2 +48,5 @@ import com.movtery.zalithlauncher.R
  import com.movtery.zalithlauncher.game.control.ControlManager
 +import com.movtery.zalithlauncher.game.launch.BLOCO_LIGHT_RESOLUTION
-+import com.movtery.zalithlauncher.game.launch.applyBloco26Profile
++import com.movtery.zalithlauncher.game.launch.applyBlocoLightProfile
++import com.movtery.zalithlauncher.game.launch.clientDataVersion
  import com.movtery.zalithlauncher.game.multirt.RuntimesManager
-@@ -54,2 +58,3 @@ import com.movtery.zalithlauncher.game.renderer.config.RendererConfigChanges
+@@ -54,2 +59,3 @@ import com.movtery.zalithlauncher.game.renderer.config.RendererConfigChanges
  import com.movtery.zalithlauncher.game.renderer.loadRenderer
 +import com.movtery.zalithlauncher.game.renderer.renderers.MobileGluesRenderer
  import com.movtery.zalithlauncher.game.support.touch_controller.VibrationHandler
-@@ -61,2 +66,3 @@ import com.movtery.zalithlauncher.setting.GameSettings
+@@ -59,4 +65,6 @@ import com.movtery.zalithlauncher.game.version.installed.Version
+ import com.movtery.zalithlauncher.game.version.installed.VersionConfig
++import com.movtery.zalithlauncher.game.version.installed.VersionInfoParser
+ import com.movtery.zalithlauncher.setting.GameSettings
  import com.movtery.zalithlauncher.setting.RendererSettings
 +import com.movtery.zalithlauncher.setting.enums.ResolutionRule
  import com.movtery.zalithlauncher.setting.unit.floatRange
-@@ -68,2 +74,3 @@ import com.movtery.zalithlauncher.ui.components.AnimatedColumn
+@@ -68,2 +76,3 @@ import com.movtery.zalithlauncher.ui.components.AnimatedColumn
  import com.movtery.zalithlauncher.ui.components.IDItem
 +import com.movtery.zalithlauncher.ui.components.SimpleAlertDialog
  import com.movtery.zalithlauncher.ui.components.animated
-@@ -97,2 +104,3 @@ import com.movtery.zalithlauncher.utils.string.isNotEmptyOrBlank
+@@ -97,2 +106,3 @@ import com.movtery.zalithlauncher.utils.string.isNotEmptyOrBlank
  import com.movtery.zalithlauncher.viewmodel.ErrorViewModel
 +import kotlinx.coroutines.CancellationException
  import kotlinx.coroutines.CoroutineScope
-@@ -149,2 +157,19 @@ fun VersionConfigScreen(
+@@ -149,2 +159,21 @@ fun VersionConfigScreen(
          ) {
-+            if (version.getVersionInfo()?.minecraftVersion == "26.4") {
-+                AnimatedItem { ctx ->
-+                    Bloco26ProfileButton(
-+                        modifier = Modifier.animated(ctx),
-+                        enabled = stateful.isolationType == config.isolationType,
-+                        version = version,
-+                        onApplied = {
++            val isBloco26 = version.getVersionInfo()?.minecraftVersion == "26.4"
++            AnimatedItem { ctx ->
++                BlocoLightProfileButton(
++                    modifier = Modifier.animated(ctx),
++                    enabled = stateful.isolationType == config.isolationType,
++                    version = version,
++                    isBloco26 = isBloco26,
++                    onApplied = {
++                        if (isBloco26) {
 +                            stateful.graphicsApi = GraphicsApi.OPENGL
 +                            stateful.renderer = MobileGluesRenderer.getUniqueIdentifier()
-+                            RendererSettings.resolutionRatio.save(BLOCO_LIGHT_RESOLUTION)
-+                            RendererSettings.resolutionRule.save(ResolutionRule.PERCENTAGE)
-+                            showToast(androidText(R.string.bloco_26_applied))
-+                        },
-+                        submitError = submitError
-+                    )
-+                }
++                        }
++                        RendererSettings.resolutionRatio.save(BLOCO_LIGHT_RESOLUTION)
++                        RendererSettings.resolutionRule.save(ResolutionRule.PERCENTAGE)
++                        showToast(androidText(R.string.bloco_26_applied))
++                    },
++                    submitError = submitError
++                )
 +            }
              AnimatedItem { ctx ->
-@@ -191,2 +216,44 @@ fun VersionConfigScreen(
+@@ -191,2 +220,50 @@ fun VersionConfigScreen(
  
 +@Composable
-+private fun Bloco26ProfileButton(
++private fun BlocoLightProfileButton(
 +    modifier: Modifier,
 +    enabled: Boolean,
 +    version: Version,
++    isBloco26: Boolean,
 +    onApplied: () -> Unit,
 +    submitError: (ErrorViewModel.ThrowableMessage) -> Unit
 +) {
@@ -1102,14 +1166,19 @@ index d5b28db..f7de0f9 100644
 +    if (confirm) {
 +        SimpleAlertDialog(
 +            title = stringResource(R.string.bloco_26_button),
-+            text = stringResource(R.string.bloco_26_details),
++            text = stringResource(if (isBloco26) R.string.bloco_26_details else R.string.bloco_light_details),
 +            onDismiss = { confirm = false },
 +            onConfirm = {
 +                confirm = false
 +                applying = true
 +                scope.launch {
 +                    try {
-+                        withContext(Dispatchers.IO) { applyBloco26Profile(version.getGameDir()) }
++                        withContext(Dispatchers.IO) {
++                            val inheritsFrom = runCatching { VersionInfoParser(version).build().inheritsFrom }.getOrNull()
++                            val clientJar = version.getInheritedClientJar(inheritsFrom) ?: version.getClientJar()
++                            val dataVersion = clientDataVersion(clientJar) ?: 5136.takeIf { isBloco26 }
++                            applyBlocoLightProfile(version.getGameDir(), dataVersion)
++                        }
 +                        onApplied()
 +                    } catch (e: CancellationException) {
 +                        throw e
@@ -1165,6 +1234,20 @@ index 713edfc..57b258a 100644
 +                            style = MaterialTheme.typography.labelSmall,
 +                            maxLines = 1
                          )
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/network/NetWorks.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/network/NetWorks.kt
+index b998766..0a71a9a 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/network/NetWorks.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/network/NetWorks.kt
+@@ -24,3 +24,3 @@ import com.movtery.zalithlauncher.utils.logging.Logger
+ import io.ktor.client.call.body
+-import io.ktor.client.plugins.ClientRequestException
++import io.ktor.client.plugins.ServerResponseException
+ import io.ktor.client.request.forms.submitForm
+@@ -147,3 +147,3 @@ private fun canRetry(e: Exception): Boolean {
+     return when (e) {
+-        is ClientRequestException -> e.response.status.value in 500..599 //5xx错误可重试
++        is ServerResponseException -> true // Retry server failures, not 4xx responses.
+         is UnresolvedAddressException -> true // DNS解析失败，可能是临时性故障
 diff --git a/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java b/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
 index af4c4ae..bde206b 100644
 --- a/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
@@ -1339,10 +1422,10 @@ index 6825433..09e438e 100644
 +    return bloco_prepare_jvm_args(env, args, initial_heap, max_heap, openal, freetype, processors);
  }
 diff --git a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-index e421fdc..92aa1a8 100644
+index e421fdc..2e84a85 100644
 --- a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
 +++ b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-@@ -1551,2 +1551,14 @@
+@@ -1551,2 +1551,15 @@
      <string name="generic_retry">Tentar novamente</string>
 +    <string name="fork_unofficial">Modificação não oficial</string>
 +    <string name="bloco_catalog_empty">Nenhum resultado. Confira o nome ou limpe os filtros de versão do Minecraft e carregador de mods.</string>
@@ -1351,17 +1434,18 @@ index e421fdc..92aa1a8 100644
 +    <string name="bloco_microsoft_app_label">ID do aplicativo (cliente)</string>
 +    <string name="bloco_microsoft_app_summary">Informe o ID público de um aplicativo registrado para contas Microsoft pessoais e autorizado a entrar no Minecraft Java. Digite sua senha somente no site da Microsoft.</string>
 +    <string name="bloco_microsoft_app_invalid">Informe o ID completo do aplicativo (36 caracteres, incluindo os hífens).</string>
-+    <string name="bloco_26_button">Aplicar modo leve para 26.4</string>
-+    <string name="bloco_26_details">Usa OpenGL com MobileGlues, resolução global de 45%, limite de 30 FPS e distância de 3 chunks. Se versões compartilham a pasta do jogo, compartilham também as opções. A primeira aplicação guarda uma cópia de options.txt. Volte ao menu antes de jogar para salvar a configuração da versão.</string>
-+    <string name="bloco_26_applied">Modo leve aplicado. Volte ao menu e inicie a 26.4.</string>
++    <string name="bloco_26_button">Aplicar modo leve</string>
++    <string name="bloco_light_details">Usa resolução global de 45% e reduz distância, partículas e efeitos nas versões compatíveis; versões antigas usam distância mínima. Mantém o renderizador escolhido. Versões que compartilham a pasta do jogo também compartilham as opções. A primeira aplicação guarda uma cópia de options.txt. Volte ao menu antes de jogar.</string>
++    <string name="bloco_26_details">Usa OpenGL com MobileGlues, resolução global de 45%, limite de 30 FPS e distância de 3 chunks. Desativa efeitos gráficos, como iluminação suave, folhas detalhadas e neblina aprimorada. Se versões compartilham a pasta do jogo, compartilham também as opções. A primeira aplicação guarda uma cópia de options.txt. Volte ao menu antes de jogar para salvar a configuração da versão.</string>
++    <string name="bloco_26_applied">Modo leve aplicado. Volte ao menu e inicie o jogo.</string>
 +    <string name="bloco_26_failed">Não foi possível aplicar o modo leve</string>
 +    <string name="bloco_device_code_rejected">A Microsoft recusou a solicitação antes de gerar o código. Em Adicionar Conta → Configurar login Microsoft, confira se o ID pertence a um aplicativo para contas pessoais com fluxo de cliente público habilitado. O acesso ao Minecraft Java também precisa ser autorizado.</string>
  </resources>
 diff --git a/ZalithLauncher/src/main/res/values/strings.xml b/ZalithLauncher/src/main/res/values/strings.xml
-index f6bd7f7..63a4a04 100644
+index f6bd7f7..553ae34 100644
 --- a/ZalithLauncher/src/main/res/values/strings.xml
 +++ b/ZalithLauncher/src/main/res/values/strings.xml
-@@ -3248,2 +3248,14 @@
+@@ -3248,2 +3248,15 @@
      <string name="note_weaver_damping">Damping</string>
 +    <string name="fork_unofficial">Unofficial modification</string>
 +    <string name="bloco_catalog_empty">No results. Check the name or try clearing the Minecraft version or loader filters.</string>
@@ -1370,9 +1454,191 @@ index f6bd7f7..63a4a04 100644
 +    <string name="bloco_microsoft_app_label">Application (client) ID</string>
 +    <string name="bloco_microsoft_app_summary">Enter the public ID of an application registered for personal Microsoft accounts and authorized to sign in to Minecraft Java. You will enter your password only on the Microsoft website.</string>
 +    <string name="bloco_microsoft_app_invalid">Enter the full application ID (36 characters, including hyphens).</string>
-+    <string name="bloco_26_button">Apply light mode for 26.4</string>
-+    <string name="bloco_26_details">Uses OpenGL with MobileGlues, 45% global resolution, a 30 FPS cap and 3 chunks of render distance. Versions sharing a game folder also share these options. The first application keeps a backup of options.txt. Return to the main screen before playing to save the instance settings.</string>
-+    <string name="bloco_26_applied">Light mode applied. Return to the main menu and launch 26.4.</string>
++    <string name="bloco_26_button">Apply light mode</string>
++    <string name="bloco_light_details">Uses 45% global resolution and reduces distance, particles and effects in compatible versions; older versions use minimum distance. Keeps the selected renderer. Versions sharing a game folder also share options. The first application keeps a backup of options.txt. Return to the main menu before playing.</string>
++    <string name="bloco_26_details">Uses OpenGL with MobileGlues, 45% global resolution, a 30 FPS cap and 3 chunks of render distance. Disables graphical effects such as smooth lighting, detailed leaves and improved fog. Versions sharing a game folder also share these options. The first application keeps a backup of options.txt. Return to the main screen before playing to save the instance settings.</string>
++    <string name="bloco_26_applied">Light mode applied. Return to the main menu and launch the game.</string>
 +    <string name="bloco_26_failed">Could not apply light mode</string>
 +    <string name="bloco_device_code_rejected">Microsoft rejected the request before issuing a device code. Under Add Account → Configure Microsoft sign-in, check that the ID is for an app that supports personal accounts and has public client flows enabled. The application also needs permission to sign in to Minecraft Java.</string>
  </resources>
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftPollingTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftPollingTest.kt
+new file mode 100644
+index 0000000..3d0b152
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftPollingTest.kt
+@@ -0,0 +1,32 @@
++package com.movtery.zalithlauncher.game.account.microsoft
++
++import com.movtery.zalithlauncher.game.account.AccountLoginException
++import com.movtery.zalithlauncher.game.account.microsoft.models.DeviceCodeResponse
++import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withTimeout
++import mockwebserver3.MockResponse
++import mockwebserver3.MockWebServer
++import org.junit.Assert.assertEquals
++import org.junit.Assert.fail
++import org.junit.Test
++
++class MicrosoftPollingTest {
++    @Test
++    fun serverFailuresAreCountedAndPendingResetsTheCount() = runBlocking {
++        MockWebServer().use { server ->
++            repeat(4) { server.enqueue(MockResponse.Builder().code(503).body("{}").build()) }
++            server.enqueue(MockResponse.Builder().code(400).body("{\"error\":\"authorization_pending\"}").build())
++            repeat(5) { server.enqueue(MockResponse.Builder().code(503).body("{}").build()) }
++            server.start()
++            val code = DeviceCodeResponse("user", "device", "https://example.org", 600, 0, "message")
++            try {
++                withTimeout(10_000) {
++                    getTokenResponse(code, "client", coroutineContext, server.url("/token").toString()) { false }
++                }
++                fail("Repeated server errors must end polling")
++            } catch (_: AccountLoginException) {
++                assertEquals(10, server.requestCount)
++            }
++        }
++    }
++}
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/launch/Bloco26ProfileTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/launch/Bloco26ProfileTest.kt
+new file mode 100644
+index 0000000..aa8203a
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/launch/Bloco26ProfileTest.kt
+@@ -0,0 +1,93 @@
++package com.movtery.zalithlauncher.game.launch
++
++import java.nio.file.Files
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertNull
++import org.junit.Assert.assertTrue
++import org.junit.Test
++import java.util.zip.ZipEntry
++import java.util.zip.ZipOutputStream
++
++class Bloco26ProfileTest {
++    @Test
++    fun profileUpdatesGraphicsAndPreservesOtherOptionsAndOriginalBackup() {
++        val dir = Files.createTempDirectory("bloco26-profile").toFile()
++        try {
++            val options = dir.resolve("options.txt")
++            val resourcePack = """resourcePacks:["meu pacote"]"""
++            val original = "version:5136\nao:true\nao:true\nfancyGraphics:true\ngraphicsMode:2\ncutoutLeaves:true\nimprovedFog:true\nimprovedTransparency:true\nweatherRadius:10\ntextureFiltering:2\nkey_key.jump:key.keyboard.space\n${resourcePack}\n"
++            options.writeText(original)
++            applyBlocoLightProfile(dir, 5136)
++            val lines = options.readLines()
++            listOf("ao:false", "graphicsPreset:\"custom\"", "cutoutLeaves:false", "improvedFog:false", "improvedTransparency:false", "weatherRadius:5", "fancyGraphics:false", "graphicsMode:0", "textureFiltering:0", "renderDistance:3", "viewDistance:3", "clouds:false", "renderClouds:false", "simulationDistance:5", "maxFps:30").forEach {
++                assertTrue("Missing $it", it in lines)
++            }
++            assertEquals(1, lines.count { it.startsWith("ao:") })
++            assertTrue("key_key.jump:key.keyboard.space" in lines)
++            assertTrue(resourcePack in lines)
++            assertEquals(original, dir.resolve("options.txt.bloco26.bak").readText())
++            applyBlocoLightProfile(dir, 5136)
++            assertEquals(lines, options.readLines())
++            assertEquals(original, dir.resolve("options.txt.bloco26.bak").readText())
++        } finally {
++            dir.deleteRecursively()
++        }
++    }
++
++    @Test
++    fun profileCreatesOptionsWithoutChangingWorldFiles() {
++        val dir = Files.createTempDirectory("bloco26-new").toFile()
++        try {
++            val worldDir = dir.resolve("saves/world")
++            check(worldDir.mkdirs())
++            val world = worldDir.resolve("level.dat")
++            world.writeText("world data")
++            applyBlocoLightProfile(dir, 5136)
++            assertTrue("version:5136" in dir.resolve("options.txt").readLines())
++            assertFalse(dir.resolve("options.txt.bloco26.bak").exists())
++            assertEquals("world data", world.readText())
++        } finally {
++            dir.deleteRecursively()
++        }
++    }
++
++    @Test
++    fun newOptionsUseTheActualDataVersionOrNoneForOldClients() {
++        listOf(null, 3120, 3218, 3955, 4903, 5136).forEach { dataVersion ->
++            val dir = Files.createTempDirectory("bloco-version").toFile()
++            try {
++                applyBlocoLightProfile(dir, dataVersion)
++                val lines = dir.resolve("options.txt").readLines()
++                if (dataVersion == null) assertFalse(lines.any { it.startsWith("version:") })
++                else assertTrue("version:$dataVersion" in lines)
++                assertTrue("viewDistance:3" in lines)
++                assertTrue("renderDistance:3" in lines)
++                assertTrue("ao:false" in lines)
++                assertTrue("clouds:false" in lines)
++                assertTrue("renderClouds:false" in lines)
++            } finally {
++                dir.deleteRecursively()
++            }
++        }
++    }
++
++    @Test
++    fun readsDataVersionFromClientJarAndHandlesMissingMetadata() {
++        val dir = Files.createTempDirectory("bloco-client").toFile()
++        try {
++            val jar = dir.resolve("client.jar")
++            ZipOutputStream(jar.outputStream()).use { zip ->
++                zip.putNextEntry(ZipEntry("version.json"))
++                zip.write("{\"world_version\":3955}".toByteArray())
++                zip.closeEntry()
++            }
++            assertEquals(3955, clientDataVersion(jar))
++            assertNull(clientDataVersion(dir.resolve("missing.jar")))
++            jar.writeText("not a jar")
++            assertNull(clientDataVersion(jar))
++        } finally {
++            dir.deleteRecursively()
++        }
++    }
++}
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/network/ServerRetryTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/network/ServerRetryTest.kt
+new file mode 100644
+index 0000000..ce04528
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/network/ServerRetryTest.kt
+@@ -0,0 +1,38 @@
++package com.movtery.zalithlauncher.utils.network
++
++import com.movtery.zalithlauncher.path.GLOBAL_CLIENT
++import io.ktor.client.plugins.ClientRequestException
++import io.ktor.client.request.get
++import kotlinx.coroutines.runBlocking
++import mockwebserver3.MockResponse
++import mockwebserver3.MockWebServer
++import org.junit.Assert.assertEquals
++import org.junit.Assert.fail
++import org.junit.Test
++
++class ServerRetryTest {
++    @Test
++    fun retriesServerErrorAndReturnsSuccess() = runBlocking {
++        MockWebServer().use { server ->
++            server.enqueue(MockResponse.Builder().code(503).build())
++            server.enqueue(MockResponse.Builder().code(200).build())
++            server.start()
++            withRetry("test", initialDelay = 1) { GLOBAL_CLIENT.get(server.url("/").toString()) }
++            assertEquals(2, server.requestCount)
++        }
++    }
++
++    @Test
++    fun doesNotRetryClientError() = runBlocking {
++        MockWebServer().use { server ->
++            server.enqueue(MockResponse.Builder().code(400).build())
++            server.start()
++            try {
++                withRetry("test", initialDelay = 1) { GLOBAL_CLIENT.get(server.url("/").toString()) }
++                fail("Expected a client error")
++            } catch (_: ClientRequestException) {
++                assertEquals(1, server.requestCount)
++            }
++        }
++    }
++}

@@ -26,10 +26,28 @@ Cada execução do Actions gera uma nova assinatura: para instalar outro APK ger
 
 <!-- coderabbit-ai-generated-section:v1:dda0f066573be3baf57f4cbca0b0f6c378faa52f975a4895b5c997b4fa5397c9 -->
 
-## Jogar a 26.4 no Moto G14
+<!-- coderabbit-ai-generated:v1 -->
 
-1. Selecione a instância **26.4** e toque na engrenagem ao lado dela.
-2. Toque em **Aplicar modo leve para 26.4** e confirme; volte ao menu antes de iniciar. O perfil seleciona **OpenGL + MobileGlues**, resolução global de **45%**, renderização de **3 chunks**, simulação de **5 chunks**, partículas mínimas e limite de **30 FPS**.
+<!-- coderabbit-ai-generated-section:v1:1ac96174344691c33fc08924f21985e9b09028969208da20ab01c4789da6c116 -->
+
+## Modo leve no Moto G14
+
+1. Selecione a instância desejada e toque na engrenagem ao lado dela.
+
+<!-- /coderabbit-ai-generated:v1 -->
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:278f6163da57f1359ef177ae5c9b2ac9aac1732e65f887a0af091fb238b7a4ae -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:45303289753baa68b56451b731efd8acb0955e50a347a7086a9ec4cb27fb581f -->
+
+2. Toque em **Aplicar modo leve** e confirme; volte ao menu antes de iniciar. O perfil usa resolução global de **45%** e reduz distância e efeitos gráficos. Nas versões compatíveis, usa 3 chunks, simulação de 5 chunks, partículas mínimas e limite de 30 FPS; as versões antigas usam a menor distância disponível. Na 26.4, seleciona **OpenGL + MobileGlues**; nas demais, mantém o renderizador e a API escolhidos. Ajuste as opções no jogo se desejar uma imagem mais detalhada.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- /coderabbit-ai-generated:v1 -->
 3. O perfil preserva mundos, teclas e mods. Ele modifica as opções gráficas da pasta atual; versões que compartilham a pasta usam o mesmo arquivo. Antes da primeira alteração, o launcher salva `options.txt.bloco26.bak`. Com o jogo fechado, você pode restaurar esse arquivo como `options.txt` e ajustar a API, o renderizador e a resolução nas configurações.
 
 A 26.4 oferece OpenGL. Selecionar OpenGL dispensa a verificação de Vulkan no início; se o modo automático preferir Vulkan e o driver não atender aos requisitos, o launcher tenta OpenGL na 26.4. A opção explícita Vulkan mantém a checagem. O perfil reduz a carga de renderização; o desempenho depende do driver, mundo e mods.
