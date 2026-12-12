@@ -1642,3 +1642,39 @@ index 0000000..ce04528
 +        }
 +    }
 +}
+diff --git a/gradle.properties b/gradle.properties
+index 4163521..1f3d217 100644
+--- a/gradle.properties
++++ b/gradle.properties
+@@ -26,2 +26,4 @@ android.r8.strictFullModeForKeepRules=false
+ 
+-org.gradle.daemon=false
+\ No newline at end of file
++org.gradle.daemon=false
++# Recognize JDKs installed by actions/setup-java, in addition to Gradle defaults.
++org.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index aa774f8..a4568fa 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -14,4 +14,18 @@ pluginManagement {
+ 
+-plugins {
+-    id("org.gradle.toolchains.foojay-resolver-convention") version("1.0.0")
++// CI installs all required JDKs itself, so it does not need the resolver plugin.
++buildscript {
++    repositories {
++        google()
++        mavenCentral()
++        gradlePluginPortal()
++    }
++    dependencies {
++        if (System.getenv("BLOCO_USE_INSTALLED_JDKS") != "true") {
++            classpath("org.gradle.toolchains:foojay-resolver:1.0.0")
++        }
++    }
++}
++
++if (System.getenv("BLOCO_USE_INSTALLED_JDKS") != "true") {
++    apply(plugin = "org.gradle.toolchains.foojay-resolver-convention")
+ }
