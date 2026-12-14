@@ -179,6 +179,16 @@ index 7c7b10f..093c93b 100644
 +clouds:false
 +renderClouds:false
  snooperEnabled:true
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/Account.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/Account.kt
+index f97e438..1753fe9 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/Account.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/Account.kt
+@@ -71,2 +71,5 @@ data class Account(
+ 
++    fun getLocalCapeFile() = if (isLocalAccount()) getCapeFile()
++        else File(PathManager.DIR_ACCOUNT_CAPE, "${uniqueUUID}_local.png")
++
+     private fun getTempSkinFile() = File(PathManager.DIR_CACHE, "account_skin_${uniqueUUID}.tmp.png")
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
 index 2ecb408..9a76a4f 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountUtils.kt
@@ -226,6 +236,15 @@ index 2ecb408..9a76a4f 100644
          this.accessToken = newAcc.accessToken
 +        this.expiresAt = newAcc.expiresAt
          this.clientToken = newAcc.clientToken
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountsManager.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountsManager.kt
+index c69f887..086aab5 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountsManager.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountsManager.kt
+@@ -270,2 +270,4 @@ object AccountsManager {
+             FileUtils.deleteQuietly(skinFile)
++            FileUtils.deleteQuietly(account.getCapeFile())
++            FileUtils.deleteQuietly(account.getLocalCapeFile())
+             suspendReloadAccounts()
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt
 index ddc0901..386a926 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/LoginErrorText.kt
@@ -372,6 +391,181 @@ index 75db667..61e9be5 100644
 +        // a saved app ID binds future refreshes to the same application registration.
 +        if (clientId != null) this.clientToken = clientId
          this.profileId = profileId
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/offline/OfflineYggdrasilServer.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/offline/OfflineYggdrasilServer.kt
+index 0b0db90..07a5f60 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/offline/OfflineYggdrasilServer.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/offline/OfflineYggdrasilServer.kt
+@@ -52,2 +52,3 @@ import kotlinx.serialization.json.buildJsonObject
+ import org.jackhuang.hmcl.util.DigestUtils
++import java.io.File
+ import java.security.KeyPair
+@@ -85,3 +86,3 @@ class OfflineYggdrasilServer(
+     fun start() {
+-        server = embeddedServer(CIO, port = port) {
++        server = embeddedServer(CIO, port = port, host = "127.0.0.1") {
+             install(ContentNegotiation) {
+@@ -125,3 +126,3 @@ class OfflineYggdrasilServer(
+                 get("/textures/{hash}") {
+-                    runCatched { call.respond(texture(call)) }
++                    runCatched { texture(call) }
+                 }
+@@ -170,3 +171,3 @@ class OfflineYggdrasilServer(
+      */
+-    fun addCharacter(account: Account) {
++    fun addCharacter(account: Account, capeFile: File = account.getCapeFile()) {
+         val skinFile = account.getSkinFile()
+@@ -175,2 +176,4 @@ class OfflineYggdrasilServer(
+         val skinHash = skinBytes?.let { DigestUtils.digestToString("SHA-256", it) }
++        val capeBytes = capeFile.takeIf { it.exists() }?.readBytes()
++        val capeHash = capeBytes?.let { DigestUtils.digestToString("SHA-256", it) }
+ 
+@@ -182,2 +185,4 @@ class OfflineYggdrasilServer(
+                 skinBytes = skinBytes,
++                capeHash = capeHash,
++                capeBytes = capeBytes,
+                 model = account.skinModelType
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/CapeCatalog.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/CapeCatalog.kt
+new file mode 100644
+index 0000000..b3ffb6c
+--- /dev/null
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/CapeCatalog.kt
+@@ -0,0 +1,112 @@
++package com.movtery.zalithlauncher.game.account.wardrobe
++
++import android.graphics.BitmapFactory
++import com.movtery.zalithlauncher.path.DOWNLOAD_OKHTTP_CLIENT
++import com.movtery.zalithlauncher.path.PathManager
++import okhttp3.Request
++import java.io.File
++import java.util.UUID
++
++data class CatalogCape(val name: String, val textureId: String)
++
++// Texture identifiers from the Minecraft Wiki cape pages, 2026-12-14.
++// Images are downloaded from Mojang only when selected.
++val offlineCapeCatalog = listOf(
++    CatalogCape("15th Anniversary Cape", "cd9d82ab17fd92022dbd4a86cde4c382a7540e117fae7b9a2853658505a80625"),
++    CatalogCape("Aurora Cape", "7c418dfbd37412a55e9f1425c9807a591ad10cf71b1edb576a587be9114c277f"),
++    CatalogCape("Bacon Cape", "fd14214cd8073059e93d9c626260f5df85e5a959181537119df56cadaf5002cc"),
++    CatalogCape("Birthday Cape", "2056f2eebd759cce93460907186ef44e9192954ae12b227d817eb4b55627a7fc"),
++    CatalogCape("Blueprint Cape", "fdcf48f01ec480d1d7cbec27f7ddce48c9da2be6724641109444dae58d4cd013"),
++    CatalogCape("Builder Cape", "2c579968c64c1719740fd8c2a451461879b238002574fce48f7d1a7c36a1c7d4"),
++    CatalogCape("Cheapsh0t's Cape", "ca29f5dd9e94fb1748203b92e36b66fda80750c87ebc18d6eafdb0e28cc1d05f"),
++    CatalogCape("Cherry Blossom Cape", "afd553b39358a24edfe3b8a9a939fa5fa4faa4d9a9c3d6af8eafb377fa05c2bb"),
++    CatalogCape("Chinese Translator Cape", "2262fb1d24912209490586ecae98aca8500df3eff91f2a07da37ee524e7e3cb6"),
++    CatalogCape("Classic Mojang Cape", "8f120319222a9f4a104e2f5cb97b2cda93199a2ee9e1585cb8d09d6f687cb761"),
++    CatalogCape("Cobalt Cape", "ca35c56efe71ed290385f4ab5346a1826b546a54d519e6a3ff01efa01acce81"),
++    CatalogCape("Common Cape", "5ec930cdd2629c8771655c60eebeb867b4b6559b0e6d3bc71c40c96347fa03f0"),
++    CatalogCape("Copper Cape", "5e6f3193e74cd16cdd6637d9bae5484e3a37ff2a14c2d157c659a07810b1bdca"),
++    CatalogCape("Crafter Cape", "479eacefa3cdd7aca94207f36c0dd449653ddf259daf40544a5866baf05eee22"),
++    CatalogCape("DB Cape", "bcfbe84c6542a4a5c213c1cacf8979b5e913dcb4ad783a8b80e3c4a7d5c8bdac"),
++    CatalogCape("Follower's Cape", "569b7f2a1d00d26f30efe3f9ab9ac817b1e6d35f4f3cfb0324ef2d328223d350"),
++    CatalogCape("Founder's Cape", "99aba02ef05ec6aa4d42db8ee43796d6cd50e4b2954ab29f0caeb85f96bf52a1"),
++    CatalogCape("Hero Cape", "bb384a1079b9a6f2811520c7991b6e8150d02e5a96457e44509e30822f72f38e"),
++    CatalogCape("Home Cape", "1de21419009db483900da6298a1e6cbf9f1bc1523a0dcdc16263fab150693edd"),
++    CatalogCape("MCC 15th Year Cape", "56c35628fe1c4d59dd52561a3d03bfa4e1a76d397c8b9c476c2f77cb6aebb1df"),
++    CatalogCape("Menace Cape", "dbc21e222528e30dc88445314f7be6ff12d3aeebc3c192054fba7e3b3f8c77b1"),
++    CatalogCape("Migrator Cape", "2340c0e03dd24a11b15a8b33c2a7e9e32abb2051b2481d0ba7defd635ca7a933"),
++    CatalogCape("Millionth Customer Cape", "70efffaf86fe5bc089608d3cb297d3e276b9eb7a8f9f2fe6659c23a2d8b18edf"),
++    CatalogCape("Minecon 2011 Cape", "953cac8b779fe41383e675ee2b86071a71658f2180f56fbce8aa315ea70e2ed6"),
++    CatalogCape("Minecon 2012 Cape", "a2e8d97ec79100e90a75d369d1b3ba81273c4f82bc1b737e934eed4a854be1b6"),
++    CatalogCape("Minecon 2013 Cape", "153b1a0dfcbae953cdeb6f2c2bf6bf79943239b1372780da44bcbb29273131da"),
++    CatalogCape("Minecon 2015 Cape", "b0cc08840700447322d953a02b965f1d65a13a603bf64b17c803c21446fe1635"),
++    CatalogCape("Minecon 2016 Cape", "e7dfea16dc83c97df01a12fabbd1216359c0cd0ea42f9999b6e97c584963e980"),
++    CatalogCape("Minecraft Experience Cape", "7658c5025c77cfac7574aab3af94a46a8886e3b7722a895255fbf22ab8652434"),
++    CatalogCape("Moderator Cape", "ae677f7d98ac70a533713518416df4452fe5700365c09cf45d0d156ea9396551"),
++    CatalogCape("Mojang Cape", "5786fe99be377dfb6858859f926c4dbc995751e91cee373468c5fbf4865e7151"),
++    CatalogCape("Mojang Office Cape", "5c29410057e32abec02d870ecb52ec25fb45ea81e785a7854ae8429d7236ca26"),
++    CatalogCape("Mojang Studios Cape", "9e507afc56359978a3eb3e32367042b853cddd0995d17d0da995662913fb00f7"),
++    CatalogCape("Moonlight Trail Cape", "fe8a02dfe9e390e44ff33d69feef9d3943f76d3901015bbd50f0b67722d288bd"),
++    CatalogCape("Oxeye Cape", "7706b5f5fc90329691e59277dcc66ba20572219fa8e5da472afd5235fad12cc8"),
++    CatalogCape("Pan Cape", "28de4a81688ad18b49e735a273e086c18f1e3966956123ccb574034c06f5d336"),
++    CatalogCape("Prismarine Cape", "d8f8d13a1adf9636a16c31d47f3ecc9bb8d8533108aa5ad2a01b13b1a0c55eac"),
++    CatalogCape("Purple Heart Cape", "cb40a92e32b57fd732a00fc325e7afb00a7ca74936ad50d8e860152e482cfbde"),
++    CatalogCape("Realms MapMaker Cape", "17912790ff164b93196f08ba71d0e62129304776d0f347334f8a6eae509f8a56"),
++    CatalogCape("Scrolls Champion Cape", "3efadf6510961830f9fcc077f19b4daf286d502b5f5aafbd807c7bbffcaca245"),
++    CatalogCape("Snow Golem Cape", "8ceca07cadf7ab8ece2cb9506f440ea3c69c28f6e0aec1c01b7c0e995ab40295"),
++    CatalogCape("Snowman Cape", "23ec737f18bfe4b547c95935fc297dd767bb84ee55bfd855144d279ac9bfd9fe"),
++    CatalogCape("Spade Cape", "2e002d5e1758e79ba51d08d92a0f3a95119f2f435ae7704916507b6c565a7da8"),
++    CatalogCape("Translator Cape", "1bf91499701404e21bd46b0191d63239a4ef76ebde88d27e4d430ac211df681e"),
++    CatalogCape("Turtle Cape", "5048ea61566353397247d2b7d946034de926b997d5e66c86483dfb1e031aee95"),
++    CatalogCape("Twisted Cape", "24aafc451aa2cc34ddc7265211678585c0ef4da4d32edb75ecec1bd8b5408381"),
++    CatalogCape("Valentine Cape", "e578ef995fabcf0a94768f9651ac3aaba30c59ef85d2438e9b3e0cc1d810652b"),
++    CatalogCape("Vanilla Cape", "f9a76537647989f9a0b6d001e320dac591c359e9e61a31f4ce11c88f207f0ad4"),
++    CatalogCape("Yearn Cape", "308b32a9e303155a0b4262f9e5483ad4a22e3412e84fe8385a0bdd73dc41fa89"),
++    CatalogCape("Zombie Horse Cape", "a3f6e4f14801f3ea55e3d95b9b4ef3b5e8802d947f669de93d6ec4b9354a436b"),
++)
++
++private fun isValidCatalogCape(bytes: ByteArray): Boolean {
++    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
++    return options.outMimeType == "image/png" && options.outWidth in 64..4096 &&
++        options.outWidth % 64 == 0 &&
++        (options.outHeight == options.outWidth / 2 || options.outHeight == options.outWidth)
++}
++
++/** Load only an entry in the fixed catalog. A successful download is cached for offline use. */
++fun loadCatalogCape(textureId: String): ByteArray = loadCatalogCapeFrom(
++    textureId = textureId,
++    cacheDir = PathManager.DIR_IMAGE_CACHE,
++    isValid = ::isValidCatalogCape,
++    fetch = { id ->
++        val client = DOWNLOAD_OKHTTP_CLIENT.newBuilder().followRedirects(false).build()
++        val request = Request.Builder().url("https://textures.minecraft.net/texture/$id").build()
++        client.newCall(request).execute().use { response ->
++            check(response.isSuccessful) { "Cape download failed (HTTP ${response.code})" }
++            requireNotNull(response.body).byteStream().use { readWardrobeImage(it) }
++        }
++    }
++)
++
++internal fun loadCatalogCapeFrom(
++    textureId: String,
++    cacheDir: File,
++    isValid: (ByteArray) -> Boolean,
++    fetch: (String) -> ByteArray
++): ByteArray {
++    require(offlineCapeCatalog.any { it.textureId == textureId })
++    val cache = File(cacheDir, "catalog_cape_$textureId.png")
++    if (cache.isFile && cache.length() <= 4L * 1024 * 1024) {
++        val bytes = cache.readBytes()
++        if (isValid(bytes)) return bytes
++    }
++    val bytes = fetch(textureId)
++    require(bytes.size <= 4 * 1024 * 1024 && isValid(bytes)) { "Invalid cape image" }
++    val temp = File(cacheDir, "catalog_cape_${UUID.randomUUID()}.tmp")
++    try {
++        temp.writeBytes(bytes)
++        check(temp.renameTo(cache)) { "Failed to cache cape image" }
++    } finally {
++        temp.delete()
++    }
++    return bytes
++}
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/LocalSkinUtils.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/LocalSkinUtils.kt
+index 8c18715..b72180a 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/LocalSkinUtils.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/wardrobe/LocalSkinUtils.kt
+@@ -28,2 +28,3 @@ import kotlinx.coroutines.withContext
+ import java.io.File
++import java.io.InputStream
+ 
+@@ -145 +146,15 @@ private fun Bitmap.isTransparent(xRange: IntRange, yRange: IntRange): Boolean {
+ }
++
++/** Limit imported images before decoding or previewing them. */
++fun readWardrobeImage(input: InputStream): ByteArray {
++    val limit = 4 * 1024 * 1024
++    val result = java.io.ByteArrayOutputStream()
++    val buffer = ByteArray(8192)
++    while (true) {
++        val count = input.read(buffer)
++        if (count == -1) break
++        require(result.size() + count <= limit) { "Image exceeds 4 MB" }
++        result.write(buffer, 0, count)
++    }
++    return result.toByteArray()
++}
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt
 index c51ef4c..ebdca43 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/download/addon/platform/Platform.kt
@@ -557,6 +751,35 @@ index a53848d..019dbb5 100644
 +    override fun initialHeapMb(maxHeapMb: Int): Int = minOf(512, maxHeapMb)
 +
      override fun progressFinalUserArgs(args: MutableList<String>, ramAllocation: Int) {
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/LaunchArgs.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/LaunchArgs.kt
+index 24a87eb..579ccc0 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/LaunchArgs.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/LaunchArgs.kt
+@@ -28,2 +28,3 @@ import com.movtery.zalithlauncher.game.account.isAuthServerAccount
+ import com.movtery.zalithlauncher.game.account.isLocalAccount
++import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
+ import com.movtery.zalithlauncher.game.account.offline.OfflineYggdrasilServer
+@@ -188,3 +189,3 @@ class LaunchArgs(
+         if (account.isLocalAccount()) {
+-            if (account.hasSkinFile) {
++            if (account.hasSkinFile || account.getCapeFile().exists()) {
+                 //该离线账号拥有本地皮肤，启用离线yggdrasil服务器
+@@ -207,2 +208,15 @@ class LaunchArgs(
+             }
++        } else if (account.isMicrosoftAccount() && account.getLocalCapeFile().isFile) {
++            val agent = File(LibPath.MIO_LIB_PATCHER.parentFile, "BlocoCapeAgent.jar")
++            if (agent.isFile) {
++                offlineServer.start()
++                val capeBytes = account.getLocalCapeFile().readBytes()
++                offlineServer.addCharacter(account, account.getLocalCapeFile())
++                offlineServer.getPort()?.let { port ->
++                    val hash = org.jackhuang.hmcl.util.DigestUtils.digestToString("SHA-256", capeBytes)
++                    argsList.add("-Dbloco.cape.player=${account.profileId}")
++                    argsList.add("-Dbloco.cape.url=http://127.0.0.1:$port/textures/$hash")
++                    argsList.add("-javaagent:${agent.absolutePath}")
++                } ?: offlineServer.stop()
++            }
+         } else if (account.isAuthServerAccount()) {
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt
 index 78f6a4b..18ccf13 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Launcher.kt
@@ -716,7 +939,7 @@ index 5e2c0b9..f79af47 100644
 +    val requestMaxRefreshRate = boolSetting("requestMaxRefreshRate", false)
  
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
-index 8aeecbc..140fcc1 100644
+index 8aeecbc..e40cdea 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/AccountManageScreen.kt
 @@ -66,4 +66,7 @@ import com.movtery.zalithlauncher.game.account.isMicrosoftAccount
@@ -731,7 +954,28 @@ index 8aeecbc..140fcc1 100644
  import com.movtery.zalithlauncher.ui.screens.content.elements.LoginMenuOperation
 +import com.movtery.zalithlauncher.ui.screens.content.elements.MicrosoftClientIdDialog
  import com.movtery.zalithlauncher.ui.screens.content.elements.MicrosoftLoginMethodDialog
-@@ -343,2 +347,9 @@ private fun LoginMenuOperation(
+@@ -190,3 +194,3 @@ fun AccountManageScreen(
+             FirstLoginMenu.MICROSOFT -> {
+-                actions.onIntent(AccountManageIntent.UpdateMicrosoftLoginOp(MicrosoftLoginOperation.Tip))
++                actions.onIntent(AccountManageIntent.UpdateMicrosoftLoginOp(MicrosoftLoginOperation.SelectBrowser))
+             }
+@@ -280,3 +284,4 @@ private fun ActionsLayout(
+         val skinStamp = currentAccount?.getSkinFile()?.lastModified()
+-        val capeStamp = currentAccount?.getCapeFile()?.lastModified()
++        val activeCapeFile = currentAccount?.let { it.getLocalCapeFile().takeIf { file -> file.exists() } ?: it.getCapeFile() }
++        val capeStamp = activeCapeFile?.lastModified()
+         val skinBytes by produceState<ByteArray?>(
+@@ -291,3 +296,3 @@ private fun ActionsLayout(
+             value = withContext(Dispatchers.IO) {
+-                currentAccount?.getCapeFile()?.takeIf { it.exists() }
++                activeCapeFile?.takeIf { it.exists() }
+                     ?.inputStream()?.use { it.readBytes() }
+@@ -338,3 +343,3 @@ private fun LoginMenuOperation(
+                             AccountManageIntent.UpdateMicrosoftLoginOp(
+-                                MicrosoftLoginOperation.Tip
++                                MicrosoftLoginOperation.SelectBrowser
+                             )
+@@ -343,2 +348,9 @@ private fun LoginMenuOperation(
                  },
 +                onConfigureMicrosoft = {
 +                    if (!isMicrosoftLogging()) {
@@ -741,7 +985,7 @@ index 8aeecbc..140fcc1 100644
 +                    }
 +                },
                  onLocalLogin = {
-@@ -376,4 +387,31 @@ private fun MicrosoftLoginOperation(
+@@ -376,4 +388,31 @@ private fun MicrosoftLoginOperation(
  ) {
 +    fun update(next: MicrosoftLoginOperation) {
 +        actions.onIntent(AccountManageIntent.UpdateMicrosoftLoginOp(next))
@@ -774,10 +1018,21 @@ index 8aeecbc..140fcc1 100644
 +        is MicrosoftLoginOperation.None, is MicrosoftLoginOperation.ConfigureClient,
 +        is MicrosoftLoginOperation.EditClientFromMenu -> {}
          is MicrosoftLoginOperation.Tip -> {
-@@ -399,2 +437,3 @@ private fun MicrosoftLoginOperation(
+@@ -399,2 +438,3 @@ private fun MicrosoftLoginOperation(
              MicrosoftLoginMethodDialog(
 +                onConfigureClient = { update(MicrosoftLoginOperation.ConfigureClient) },
                  onDismissRequest = {
+@@ -793,3 +833,9 @@ private fun AccountSkinOperation(
+                     actions.onIntent(AccountManageIntent.ApplyMicrosoftCape(account, cape))
+-                }
++                },
++                onApplyLocalCape = { uri ->
++                    actions.onIntent(AccountManageIntent.ApplyLocalCape(account, uri))
++                },
++                onApplyCatalogCape = { id ->
++                    actions.onIntent(AccountManageIntent.ApplyCatalogCape(account, id))
++                },
+             )
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt
 index a0211a9..68bcddd 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/download/DownloadModViewModel.kt
@@ -967,7 +1222,7 @@ index 5929100..428bf5a 100644
 +        initialFilter = initialFilter,
          onPlatformChange = {
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
-index 2e6a1e2..8004e9e 100644
+index 2e6a1e2..e0fbb9e 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/AccountElements.kt
 @@ -113,2 +113,5 @@ import com.movtery.petlib.ArmModel
@@ -976,16 +1231,23 @@ index 2e6a1e2..8004e9e 100644
 +import com.movtery.zalithlauncher.setting.MiscSettings
 +import com.movtery.zalithlauncher.game.account.microsoft.validMicrosoftClientId
  import com.movtery.zalithlauncher.BuildKeys
-@@ -186,2 +189,4 @@ sealed interface MicrosoftLoginOperation {
+@@ -131,2 +134,6 @@ import com.movtery.zalithlauncher.game.account.wardrobe.capeLocalRes
+ import com.movtery.zalithlauncher.game.account.wardrobe.toArmModel
++import com.movtery.zalithlauncher.game.account.wardrobe.readWardrobeImage
++import com.movtery.zalithlauncher.game.account.wardrobe.CatalogCape
++import com.movtery.zalithlauncher.game.account.wardrobe.offlineCapeCatalog
++import com.movtery.zalithlauncher.game.account.wardrobe.loadCatalogCape
+ import com.movtery.zalithlauncher.game.account.yggdrasil.PlayerProfile
+@@ -186,2 +193,4 @@ sealed interface MicrosoftLoginOperation {
      data object None : MicrosoftLoginOperation
 +    data object ConfigureClient : MicrosoftLoginOperation
 +    data object EditClientFromMenu : MicrosoftLoginOperation
  
-@@ -443,2 +448,3 @@ fun LoginMenuDialog(
+@@ -443,2 +452,3 @@ fun LoginMenuDialog(
      onMicrosoftLogin: () -> Unit,
 +    onConfigureMicrosoft: () -> Unit,
      onLocalLogin: () -> Unit,
-@@ -496,2 +502,10 @@ fun LoginMenuDialog(
+@@ -496,2 +506,10 @@ fun LoginMenuDialog(
                              )
 +                            LoginItem(
 +                                modifier = Modifier.fillMaxWidth(),
@@ -996,11 +1258,11 @@ index 2e6a1e2..8004e9e 100644
 +                                }
 +                            )
                              //离线登录
-@@ -577,2 +591,3 @@ private fun PreviewLoginMenuDialog() {
+@@ -577,2 +595,3 @@ private fun PreviewLoginMenuDialog() {
              onMicrosoftLogin = {},
 +            onConfigureMicrosoft = {},
              onLocalLogin = {},
-@@ -696,2 +711,38 @@ fun MicrosoftLoginTipDialog(
+@@ -696,2 +715,38 @@ fun MicrosoftLoginTipDialog(
  
 +@Composable
 +fun MicrosoftClientIdDialog(
@@ -1039,13 +1301,13 @@ index 2e6a1e2..8004e9e 100644
 +}
 +
  @Composable
-@@ -700,3 +751,4 @@ fun MicrosoftLoginMethodDialog(
+@@ -700,3 +755,4 @@ fun MicrosoftLoginMethodDialog(
      onSystemBrowser: () -> Unit,
 -    onInternalBrowser: () -> Unit
 +    onInternalBrowser: () -> Unit,
 +    onConfigureClient: () -> Unit
  ) {
-@@ -754,2 +806,9 @@ fun MicrosoftLoginMethodDialog(
+@@ -754,2 +810,9 @@ fun MicrosoftLoginMethodDialog(
                          }
 +                        PositionFilledTonalButton(
 +                            modifier = Modifier.fillMaxWidth(),
@@ -1055,6 +1317,117 @@ index 2e6a1e2..8004e9e 100644
 +                            MarqueeText(text = stringResource(R.string.bloco_microsoft_app_title))
 +                        }
                          PositionFilledTonalButton(
+@@ -1417,2 +1480,4 @@ fun ChangeSkinDialog(
+     onApplyCape: (PlayerProfile.Cape) -> Unit,
++    onApplyLocalCape: (Uri?) -> Unit,
++    onApplyCatalogCape: (String) -> Unit,
+     onFetchCapes: () -> Unit
+@@ -1420,2 +1485,15 @@ fun ChangeSkinDialog(
+     var showCapeSelector by remember { mutableStateOf(false) }
++    var showCatalog by remember { mutableStateOf(false) }
++    var catalogCape by remember { mutableStateOf<CatalogCape?>(null) }
++    var localCapeUri by remember { mutableStateOf<Uri?>(null) }
++    var localCapeChanged by remember { mutableStateOf(false) }
++    val context = LocalContext.current
++    val capePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
++        if (uri != null) {
++            localCapeUri = uri
++            catalogCape = null
++            onCapeStateChange(ChangeCape.None)
++            localCapeChanged = true
++        }
++    }
+ 
+@@ -1441,3 +1519,15 @@ fun ChangeSkinDialog(
+     // 加载披风
+-    val previewCape by produceState<ByteArray?>(null, currentCapeToLoad, availableCapes) {
++    val previewCape by produceState<ByteArray?>(null, currentCapeToLoad, availableCapes, localCapeUri, localCapeChanged, catalogCape) {
++        if (account.isLocalAccount() || (account.isMicrosoftAccount() &&
++                (localCapeChanged || (account.getLocalCapeFile().exists() && capeState == ChangeCape.None)))) {
++            val selectedCatalogCape = catalogCape
++            value = withContext(Dispatchers.IO) {
++                runCatching {
++                    if (selectedCatalogCape != null) loadCatalogCape(selectedCatalogCape.textureId)
++                    else if (localCapeChanged) localCapeUri?.let { context.contentResolver.openInputStream(it)?.use { stream -> readWardrobeImage(stream) } }
++                    else account.getLocalCapeFile().takeIf { it.exists() }?.readBytes()
++                }.getOrNull()
++            }
++            return@produceState
++        }
+         if (!account.isMicrosoftAccount()) return@produceState
+@@ -1657,2 +1747,28 @@ fun ChangeSkinDialog(
+ 
++                            if (account.isLocalAccount() || account.isMicrosoftAccount()) {
++                                if (account.isMicrosoftAccount()) {
++                                    Text(text = stringResource(R.string.bloco_cape_local_notice), style = MaterialTheme.typography.bodySmall)
++                                }
++                                InfoLayoutTextItem(
++                                    modifier = Modifier.fillMaxWidth(),
++                                    title = stringResource(R.string.bloco_catalog_pick),
++                                    icon = { Icon(modifier = Modifier.size(22.dp), painter = painterResource(R.drawable.ic_styler), contentDescription = null) },
++                                    onClick = { showCatalog = true }
++                                )
++                                InfoLayoutTextItem(
++                                    modifier = Modifier.fillMaxWidth(),
++                                    title = stringResource(R.string.bloco_local_cape_pick),
++                                    icon = { Icon(modifier = Modifier.size(22.dp), painter = painterResource(R.drawable.ic_upload), contentDescription = null) },
++                                    onClick = { capePicker.launch(arrayOf("image/png")) }
++                                )
++                                if ((account.getLocalCapeFile().exists() && !localCapeChanged) || localCapeUri != null || catalogCape != null) {
++                                    InfoLayoutTextItem(
++                                        modifier = Modifier.fillMaxWidth(),
++                                        title = stringResource(R.string.bloco_local_cape_remove),
++                                        icon = { Icon(modifier = Modifier.size(22.dp), painter = painterResource(R.drawable.ic_restart_alt), contentDescription = null) },
++                                        onClick = { localCapeUri = null; catalogCape = null; localCapeChanged = true }
++                                    )
++                                }
++                            }
++
+                             //离线账号重置皮肤
+@@ -1690,3 +1806,3 @@ fun ChangeSkinDialog(
+                             modifier = Modifier.weight(1f),
+-                            enabled = skinState != ChangeSkin.None || capeState != ChangeCape.None,
++                            enabled = !isImportingSkin && (skinState != ChangeSkin.None || capeState != ChangeCape.None || localCapeChanged),
+                             onClick = {
+@@ -1707,2 +1823,7 @@ fun ChangeSkinDialog(
+                                 }
++                                if ((account.isLocalAccount() || account.isMicrosoftAccount()) && localCapeChanged) {
++                                    val selected = catalogCape
++                                    if (selected != null) onApplyCatalogCape(selected.textureId)
++                                    else onApplyLocalCape(localCapeUri)
++                                }
+ 
+@@ -1719,2 +1840,24 @@ fun ChangeSkinDialog(
+ 
++    if (showCatalog) {
++        SimpleListDialog(
++            title = stringResource(R.string.bloco_catalog_pick),
++            items = offlineCapeCatalog,
++            current = catalogCape,
++            onItemSelected = { cape ->
++                catalogCape = cape
++                onCapeStateChange(ChangeCape.None)
++                localCapeUri = null
++                localCapeChanged = true
++                showCatalog = false
++            },
++            onDismissRequest = { showCatalog = false },
++            itemLayout = { cape, selected, onClick ->
++                Row(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
++                    RadioButton(selected = selected, onClick = onClick)
++                    Text(cape.name)
++                }
++            }
++        )
++    }
++
+     if (showCapeSelector) {
+@@ -1741,2 +1884,5 @@ fun ChangeSkinDialog(
+                 onCapeStateChange(state)
++                localCapeChanged = state == ChangeCape.None && account.getLocalCapeFile().exists()
++                catalogCape = null
++                localCapeUri = null
+                 currentCapeToLoad = cape
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt
 index bdc5e9b..4716a2f 100644
 --- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/ui/screens/content/elements/LauncherElements.kt
@@ -1248,6 +1621,81 @@ index b998766..0a71a9a 100644
 -        is ClientRequestException -> e.response.status.value in 500..599 //5xx错误可重试
 +        is ServerResponseException -> true // Retry server failures, not 4xx responses.
          is UnresolvedAddressException -> true // DNS解析失败，可能是临时性故障
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/viewmodel/AccountManageViewModel.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/viewmodel/AccountManageViewModel.kt
+index d6b1bf6..a525130 100644
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/viewmodel/AccountManageViewModel.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/viewmodel/AccountManageViewModel.kt
+@@ -21,2 +21,3 @@ package com.movtery.zalithlauncher.viewmodel
+ import android.content.Context
++import android.graphics.BitmapFactory
+ import android.net.Uri
+@@ -48,2 +49,4 @@ import com.movtery.zalithlauncher.game.account.wardrobe.isSlimModel
+ import com.movtery.zalithlauncher.game.account.wardrobe.isValid
++import com.movtery.zalithlauncher.game.account.wardrobe.readWardrobeImage
++import com.movtery.zalithlauncher.game.account.wardrobe.loadCatalogCape
+ import com.movtery.zalithlauncher.game.account.wardrobe.validateSkinFile
+@@ -112,2 +115,4 @@ sealed interface AccountManageIntent {
+     data class OnSkinPicked(val uri: Uri) : AccountManageIntent
++    data class ApplyLocalCape(val account: Account, val uri: Uri?) : AccountManageIntent
++    data class ApplyCatalogCape(val account: Account, val textureId: String) : AccountManageIntent
+     data object ResetAccountSkinDialogState : AccountManageIntent
+@@ -338,2 +343,4 @@ class AccountManageViewModel @AssistedInject constructor(
+             is AccountManageIntent.OnSkinPicked -> onSkinPicked(intent)
++            is AccountManageIntent.ApplyLocalCape -> applyLocalCape(intent.account, intent.uri)
++            is AccountManageIntent.ApplyCatalogCape -> applyCatalogCape(intent.account, intent.textureId)
+             is AccountManageIntent.ResetAccountSkinDialogState -> {
+@@ -646,2 +653,3 @@ class AccountManageViewModel @AssistedInject constructor(
+ 
++                    FileUtils.deleteQuietly(account.getLocalCapeFile())
+                     val capeFile = cape.getFile(PathManager.DIR_ACCOUNT_CAPE)
+@@ -802,2 +810,47 @@ class AccountManageViewModel @AssistedInject constructor(
+ 
++    private fun applyCatalogCape(account: Account, textureId: String) {
++        if (!account.isLocalAccount() && !account.isMicrosoftAccount()) return
++        TaskSystem.submitTask(Task.runTask(dispatcher = Dispatchers.IO, task = {
++            val bytes = loadCatalogCape(textureId)
++            val temp = File(account.getLocalCapeFile().parentFile, "cape_${UUID.randomUUID()}.tmp")
++            try {
++                temp.writeBytes(bytes)
++                check(temp.renameTo(account.getLocalCapeFile())) { "Failed to save cape" }
++            } finally {
++                temp.delete()
++            }
++            AccountsManager.refreshWardrobe()
++        }, onError = { th ->
++            emitError(androidText(R.string.bloco_catalog_failed), androidText(th.getMessageOrToString()))
++        }))
++    }
++
++    private fun applyLocalCape(account: Account, uri: Uri?) {
++        if (!account.isLocalAccount() && !account.isMicrosoftAccount()) return
++        TaskSystem.submitTask(Task.runTask(dispatcher = Dispatchers.IO, task = {
++            if (uri == null) {
++                FileUtils.deleteQuietly(account.getLocalCapeFile())
++            } else {
++                val file = File(PathManager.DIR_IMAGE_CACHE, "cape_pick_${UUID.randomUUID()}")
++                try {
++                    val bytes = requireNotNull(context.contentResolver.openInputStream(uri)).use { readWardrobeImage(it) }
++                    file.writeBytes(bytes)
++                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++                    BitmapFactory.decodeFile(file.absolutePath, options)
++                    require(options.outMimeType == "image/png" && options.outWidth in 64..4096 &&
++                        options.outWidth % 64 == 0 &&
++                        (options.outHeight == options.outWidth / 2 || options.outHeight == options.outWidth)) {
++                        context.getString(R.string.bloco_local_cape_invalid)
++                    }
++                    file.copyTo(account.getLocalCapeFile(), overwrite = true)
++                } finally {
++                    FileUtils.deleteQuietly(file)
++                }
++            }
++            AccountsManager.refreshWardrobe()
++        }, onError = { th ->
++            emitError(androidText(R.string.error_import_image), androidText(th.getMessageOrToString()))
++        }))
++    }
++
+     /** 保存离线账号皮肤到本地存储 */
 diff --git a/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java b/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
 index af4c4ae..bde206b 100644
 --- a/ZalithLauncher/src/main/java/com/oracle/dalvik/VMLauncher.java
@@ -1422,10 +1870,10 @@ index 6825433..09e438e 100644
 +    return bloco_prepare_jvm_args(env, args, initial_heap, max_heap, openal, freetype, processors);
  }
 diff --git a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-index e421fdc..2e84a85 100644
+index e421fdc..ba9d99d 100644
 --- a/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
 +++ b/ZalithLauncher/src/main/res/values-pt-rBR/strings.xml
-@@ -1551,2 +1551,15 @@
+@@ -1551,2 +1551,21 @@
      <string name="generic_retry">Tentar novamente</string>
 +    <string name="fork_unofficial">Modificação não oficial</string>
 +    <string name="bloco_catalog_empty">Nenhum resultado. Confira o nome ou limpe os filtros de versão do Minecraft e carregador de mods.</string>
@@ -1440,12 +1888,31 @@ index e421fdc..2e84a85 100644
 +    <string name="bloco_26_applied">Modo leve aplicado. Volte ao menu e inicie o jogo.</string>
 +    <string name="bloco_26_failed">Não foi possível aplicar o modo leve</string>
 +    <string name="bloco_device_code_rejected">A Microsoft recusou a solicitação antes de gerar o código. Em Adicionar Conta → Configurar login Microsoft, confira se o ID pertence a um aplicativo para contas pessoais com fluxo de cliente público habilitado. O acesso ao Minecraft Java também precisa ser autorizado.</string>
++    <string name="bloco_local_cape_pick">Escolher capa da galeria</string>
++    <string name="bloco_local_cape_remove">Remover capa</string>
++    <string name="bloco_local_cape_invalid">Escolha uma textura de capa PNG (64×32, 64×64 ou resolução proporcional maior).</string>
++    <string name="bloco_catalog_pick">Escolher capa do catálogo</string>
++    <string name="bloco_catalog_failed">Não foi possível carregar a capa. Conecte-se à internet e tente novamente.</string>
++    <string name="bloco_cape_local_notice">As capas do catálogo e da galeria aparecem apenas neste aparelho.</string>
+ </resources>
+diff --git a/ZalithLauncher/src/main/res/values-pt/strings.xml b/ZalithLauncher/src/main/res/values-pt/strings.xml
+index 3f55fe9..c558038 100644
+--- a/ZalithLauncher/src/main/res/values-pt/strings.xml
++++ b/ZalithLauncher/src/main/res/values-pt/strings.xml
+@@ -1232,2 +1232,8 @@
+     <string name="guide_joystick_events_events_text2">Se quiser apenas controlar o jogo, edite as associações de teclas reais na secção “Chave”</string>
++    <string name="bloco_local_cape_pick">Escolher capa da galeria</string>
++    <string name="bloco_local_cape_remove">Remover capa</string>
++    <string name="bloco_local_cape_invalid">Escolha uma textura de capa PNG (64×32, 64×64 ou resolução proporcional maior).</string>
++    <string name="bloco_catalog_pick">Escolher capa do catálogo</string>
++    <string name="bloco_catalog_failed">Não foi possível carregar a capa. Ligue-se à internet e tente novamente.</string>
++    <string name="bloco_cape_local_notice">As capas do catálogo e da galeria aparecem apenas neste dispositivo.</string>
  </resources>
 diff --git a/ZalithLauncher/src/main/res/values/strings.xml b/ZalithLauncher/src/main/res/values/strings.xml
-index f6bd7f7..553ae34 100644
+index f6bd7f7..21a5e90 100644
 --- a/ZalithLauncher/src/main/res/values/strings.xml
 +++ b/ZalithLauncher/src/main/res/values/strings.xml
-@@ -3248,2 +3248,15 @@
+@@ -3248,2 +3248,21 @@
      <string name="note_weaver_damping">Damping</string>
 +    <string name="fork_unofficial">Unofficial modification</string>
 +    <string name="bloco_catalog_empty">No results. Check the name or try clearing the Minecraft version or loader filters.</string>
@@ -1460,6 +1927,12 @@ index f6bd7f7..553ae34 100644
 +    <string name="bloco_26_applied">Light mode applied. Return to the main menu and launch the game.</string>
 +    <string name="bloco_26_failed">Could not apply light mode</string>
 +    <string name="bloco_device_code_rejected">Microsoft rejected the request before issuing a device code. Under Add Account → Configure Microsoft sign-in, check that the ID is for an app that supports personal accounts and has public client flows enabled. The application also needs permission to sign in to Minecraft Java.</string>
++    <string name="bloco_local_cape_pick">Choose cape from gallery</string>
++    <string name="bloco_local_cape_remove">Remove cape</string>
++    <string name="bloco_local_cape_invalid">Choose a PNG cape texture (64×32, 64×64, or a proportional higher resolution).</string>
++    <string name="bloco_catalog_pick">Choose a cape from the catalog</string>
++    <string name="bloco_catalog_failed">Could not load the cape. Connect to the internet and try again.</string>
++    <string name="bloco_cape_local_notice">Catalog and gallery capes appear only on this device.</string>
  </resources>
 diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftPollingTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/microsoft/MicrosoftPollingTest.kt
 new file mode 100644
@@ -1497,6 +1970,146 @@ index 0000000..3d0b152
 +                assertEquals(10, server.requestCount)
 +            }
 +        }
++    }
++}
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/offline/OfflineCapeTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/offline/OfflineCapeTest.kt
+new file mode 100644
+index 0000000..dfc30ac
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/offline/OfflineCapeTest.kt
+@@ -0,0 +1,61 @@
++package com.movtery.zalithlauncher.game.account.offline
++
++import com.movtery.zalithlauncher.game.account.Account
++import com.movtery.zalithlauncher.path.PathManager
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.jsonArray
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
++import org.junit.Assert.*
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.TemporaryFolder
++import java.net.URL
++import java.util.Base64
++
++class OfflineCapeTest {
++    @get:Rule val temp = TemporaryFolder()
++
++    @Test fun offlineServerServesCapeWithAndWithoutSkin() {
++        PathManager.DIR_ACCOUNT_SKIN = temp.newFolder("skins")
++        PathManager.DIR_ACCOUNT_CAPE = temp.newFolder("capes")
++        val account = Account(username = "Player")
++        val cape = byteArrayOf(1, 2, 3, 4)
++        account.getCapeFile().writeBytes(cape)
++        val server = OfflineYggdrasilServer()
++        server.start()
++        try {
++            val port = requireNotNull(server.getPort())
++            fun textures(override: java.io.File? = null): kotlinx.serialization.json.JsonObject {
++                if (override == null) server.addCharacter(account) else server.addCharacter(account, override)
++                val profile = Json.parseToJsonElement(URL("http://localhost:$port/sessionserver/session/minecraft/profile/${account.profileId}").readText()).jsonObject
++                val encoded = profile.getValue("properties").jsonArray[0].jsonObject.getValue("value").jsonPrimitive.content
++                return Json.parseToJsonElement(String(Base64.getDecoder().decode(encoded))).jsonObject.getValue("textures").jsonObject
++            }
++            val capeOnly = textures()
++            assertFalse(capeOnly.containsKey("SKIN"))
++            val capeUrl = capeOnly.getValue("CAPE").jsonObject.getValue("url").jsonPrimitive.content
++            assertArrayEquals(cape, URL(capeUrl).readBytes())
++
++            account.getSkinFile().writeBytes(byteArrayOf(5, 6, 7))
++            val both = textures()
++            assertTrue(both.containsKey("SKIN"))
++            assertArrayEquals(cape, URL(both.getValue("CAPE").jsonObject.getValue("url").jsonPrimitive.content).readBytes())
++
++            account.getCapeFile().delete()
++            val skinOnly = textures()
++            assertTrue(skinOnly.containsKey("SKIN"))
++            assertFalse(skinOnly.containsKey("CAPE"))
++
++            val officialCape = byteArrayOf(8, 8)
++            account.getCapeFile().writeBytes(officialCape)
++            val localOverride = temp.newFile("override.png").apply { writeBytes(byteArrayOf(9, 9, 9)) }
++            val overrideTextures = textures(localOverride)
++            val localUrl = overrideTextures.getValue("CAPE").jsonObject.getValue("url").jsonPrimitive.content
++            assertArrayEquals(localOverride.readBytes(), URL(localUrl).readBytes())
++            assertArrayEquals(officialCape, account.getCapeFile().readBytes())
++        } finally {
++            server.stop()
++        }
++    }
++}
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/wardrobe/CapeCatalogTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/wardrobe/CapeCatalogTest.kt
+new file mode 100644
+index 0000000..ec7f025
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/wardrobe/CapeCatalogTest.kt
+@@ -0,0 +1,44 @@
++package com.movtery.zalithlauncher.game.account.wardrobe
++
++import org.junit.Assert.*
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.TemporaryFolder
++
++class CapeCatalogTest {
++    @get:Rule val temp = TemporaryFolder()
++
++    @Test fun catalogIdsAreUniqueAndSafeForTextureUrls() {
++        val ids = offlineCapeCatalog.map { it.textureId }
++        assertEquals(ids.size, ids.toSet().size)
++        assertTrue(ids.isNotEmpty())
++        assertTrue(ids.all { it.matches(Regex("[a-f0-9]{40,64}")) })
++    }
++
++    @Test fun selectedCapeIsCachedForOfflineUse() {
++        val dir = temp.newFolder()
++        val id = offlineCapeCatalog.first().textureId
++        val expected = byteArrayOf(1, 2, 3)
++        val isValid: (ByteArray) -> Boolean = { it.contentEquals(expected) }
++        assertArrayEquals(expected, loadCatalogCapeFrom(id, dir, isValid) { expected })
++        assertArrayEquals(expected, loadCatalogCapeFrom(id, dir, isValid) { error("network should not be used") })
++    }
++
++    @Test fun corruptCacheAndFailedDownloadAreNotAccepted() {
++        val dir = temp.newFolder()
++        val id = offlineCapeCatalog.first().textureId
++        val cache = dir.resolve("catalog_cape_$id.png")
++        cache.writeBytes(byteArrayOf(0))
++        try {
++            loadCatalogCapeFrom(id, dir, { false }) { byteArrayOf(1) }
++            fail("Invalid download must fail")
++        } catch (_: IllegalArgumentException) {
++            assertArrayEquals(byteArrayOf(0), cache.readBytes())
++        }
++    }
++
++    @Test(expected = IllegalArgumentException::class)
++    fun unknownTextureCannotBeDownloaded() {
++        loadCatalogCapeFrom("../../untrusted", temp.newFolder(), { true }) { error("network should not be used") }
++    }
++}
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/wardrobe/WardrobeImageTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/wardrobe/WardrobeImageTest.kt
+new file mode 100644
+index 0000000..c1256b3
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/account/wardrobe/WardrobeImageTest.kt
+@@ -0,0 +1,17 @@
++package com.movtery.zalithlauncher.game.account.wardrobe
++
++import org.junit.Assert.assertArrayEquals
++import org.junit.Test
++import java.io.ByteArrayInputStream
++
++class WardrobeImageTest {
++    @Test fun acceptsImagesUpToTheLimit() {
++        val bytes = ByteArray(4 * 1024 * 1024) { (it % 251).toByte() }
++        assertArrayEquals(bytes, readWardrobeImage(ByteArrayInputStream(bytes)))
++    }
++
++    @Test(expected = IllegalArgumentException::class)
++    fun rejectsImagesOverTheLimit() {
++        readWardrobeImage(ByteArrayInputStream(ByteArray(4 * 1024 * 1024 + 1)))
 +    }
 +}
 diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/launch/Bloco26ProfileTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/game/launch/Bloco26ProfileTest.kt

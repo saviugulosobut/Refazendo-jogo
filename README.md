@@ -60,7 +60,33 @@ Abra **Downloads → Mods**. O catálogo padrão é o Modrinth. Se uma instânci
 
 O Modrinth também é o catálogo padrão para modpacks, pacotes de recursos e shaders. O CurseForge continua disponível em compilações que forneçam `CURSEFORGE_API_KEY`. A busca online de mundos depende dele; sem a chave, ainda é possível importar um mundo pelo gerenciador de mundos.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:de42a45d8baf23b84fd165e03e3abdf87568ca58b1716edfb204eba6ec26d74a -->
+
+## Skins e capas offline
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:a9273df164528eeba727df242a118326313a1fd5ef943c0011e06027685f79f7 -->
+
+Em **Contas**, abra o menu da conta offline e escolha **Guarda-roupa**. Selecione uma skin PNG de 64×32 ou 64×64 da galeria e escolha o modelo de braços. Em **Escolher capa do catálogo**, escolha entre 50 capas; na primeira seleção, a textura é baixada dos servidores da Mojang e guardada para uso offline. Os identificadores foram consultados na [Minecraft Wiki](https://minecraft.wiki/w/Cape) em dezembro de 2026.
+
+Você também pode escolher uma capa PNG da galeria (64×32, 64×64 ou resolução proporcional maior, até 4 MB). Confirme para salvar; para retirar, use **Remover capa** e confirme. O catálogo é uma seleção das capas conhecidas e pode não incluir lançamentos posteriores.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:18b19ffe34ec1710b946dfab2e917d629504d80d594a5654c7e36379ef43583e -->
+
+Contas Microsoft também podem escolher uma capa do catálogo ou da galeria no guarda-roupa. A capa escolhida aparece neste aparelho, inclusive ao entrar em servidores; ela não é adicionada à conta Microsoft e outros jogadores não a recebem. As capas oficiais da conta continuam disponíveis no seletor Microsoft. O catálogo pode não funcionar em versões do jogo que usem uma biblioteca de autenticação modificada.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## Entrar com a Microsoft
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 1. Abra **Contas → Adicionar conta → Microsoft**. Caso o APK não tenha um aplicativo configurado, cole o **ID do aplicativo (cliente)**. Esse é o identificador público exibido no portal Microsoft Entra. A senha e os códigos da sua conta ficam no site oficial da Microsoft.
 2. Use um aplicativo registrado para [contas Microsoft pessoais](https://learn.microsoft.com/en-us/entra/identity-platform/howto-modify-supported-accounts), com [fluxo de cliente público habilitado para obter um código de dispositivo](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-device-code) e com acesso autorizado ao login de terceiros do Minecraft Java. O registro de um aplicativo por si só não garante esse acesso.
