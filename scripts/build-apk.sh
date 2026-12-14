@@ -56,6 +56,9 @@ if [[ ! -f "$ANDROID_HOME/platforms/android-37.2/android.jar" ||
     exit 1
 fi
 
+# Build the optional client-side cape agent before packaging component assets.
+bash "$project/scripts/build-cape-agent.sh"
+
 # Link Rust into the same libpojavexec and linker namespace as the JVM bridges.
 (
     cd -- "$core"
