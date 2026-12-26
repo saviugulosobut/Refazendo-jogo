@@ -71,7 +71,7 @@ jobs:
         working-directory: .build/zalith
         env:
           BLOCO_USE_INSTALLED_JDKS: 'true'
-        run: bash ./gradlew :ZalithLauncher:testReleaseUnitTest -Darch=arm64 --tests '*Bloco*' 2>&1 | tee test.log
+        run: bash ./gradlew :ZalithLauncher:testDebugUnitTest -Darch=arm64 --tests '*Bloco*' 2>&1 | tee test.log
 
       - name: Mostrar erros dos testes
         if: failure() && steps.testes.conclusion == 'failure'
