@@ -25,11 +25,15 @@ if [[ ! -e "$source_dir" ]]; then
 else
     if [[ ! -e "$source_dir/.git" ]] ||
         [[ $(git -C "$source_dir" rev-parse HEAD) != "${upstream[1]}" ]] ||
-        ! git -C "$source_dir" apply --reverse --check -- "$patch"; then
+        { [[ ! -e "$source_dir/.bloco-desempenho" ]] &&
+            ! git -C "$source_dir" apply --reverse --check -- "$patch"; }; then
         echo "Fonte existente incompatível. Mova $source_dir e execute novamente." >&2
         exit 1
     fi
 fi
+
+# Perfis, mods de desempenho e tema.
+python3 "$project/scripts/aplicar-desempenho.py" "$source_dir"
 
 # Rust lives in the fork, rather than in the downloaded upstream checkout.
 core="$source_dir/LaunchCore"
