@@ -1,0 +1,16 @@
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/launch/Bloco26Profile.kt
+@@ -46,9 +46,9 @@
+-internal const val BLOCO_LIGHT_RESOLUTION = 45
++internal const val BLOCO_LIGHT_RESOLUTION = 35
+ 
+ private val lightOptions = linkedMapOf(
+-    "renderDistance" to "3",
++    "renderDistance" to "2",
+     "viewDistance" to "3", // Pre-1.7 uses an ordinal: 3 is tiny.
+     "simulationDistance" to "5",
+     "particles" to "2",
+-    "maxFps" to "30",
++    "maxFps" to "60",
+     "renderClouds" to "false",

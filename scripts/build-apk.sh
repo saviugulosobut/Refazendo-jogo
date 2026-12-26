@@ -5,6 +5,7 @@ project=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 mapfile -t upstream < "$project/upstream.lock"
 source_dir="$project/.build/zalith"
 patch="$project/patches/bloco-leve.patch"
+fps_patch="$project/patches/mais-fps.patch"
 
 if (( $# > 1 )) || [[ ${1:-} != "" && ${1:-} != --prepare ]]; then
     echo "Uso: $0 [--prepare]" >&2
@@ -20,12 +21,13 @@ if [[ ! -e "$source_dir" ]]; then
     git -C "$staging" fetch --depth=1 origin "${upstream[1]}"
     git -C "$staging" checkout --quiet --detach "${upstream[1]}"
     git -C "$staging" apply -- "$patch"
+    git -C "$staging" apply -- "$fps_patch"
     mv -T -- "$staging" "$source_dir"
     trap - EXIT
 else
     if [[ ! -e "$source_dir/.git" ]] ||
         [[ $(git -C "$source_dir" rev-parse HEAD) != "${upstream[1]}" ]] ||
-        ! git -C "$source_dir" apply --reverse --check -- "$patch"; then
+        ! git -C "$source_dir" apply --reverse --check -- "$fps_patch"; then
         echo "Fonte existente incompatível. Mova $source_dir e execute novamente." >&2
         exit 1
     fi
